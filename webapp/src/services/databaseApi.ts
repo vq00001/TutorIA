@@ -50,6 +50,8 @@ export interface TutorIADataApi {
   getDashboardSummary(): Promise<JsonApiResponse<DashboardSummary>>
   getCourses(): Promise<JsonApiResponse<Course[]>>
   createCourse(course: NewCourse): Promise<JsonApiResponse<Course>>
+  updateCourse(courseId: string, course: NewCourse, rowVersion: number): Promise<JsonApiResponse<Course>>
+  deleteCourse(courseId: string): Promise<JsonApiResponse<{ requestId: string; status: string }>>
   getCourseMaterials(courseId: string): Promise<JsonApiResponse<MaterialDto[]>>
   getCourseMessages(courseId: string): Promise<JsonApiResponse<ChatMessageDto[]>>
   getCourseGraph(courseId: string): Promise<JsonApiResponse<GraphologyExport>>
@@ -178,6 +180,24 @@ export const databaseApi: TutorIADataApi = {
       body: JSON.stringify(input),
     })
     return { data: courseDto(response.data) }
+  },
+
+  async updateCourse(courseId, input, rowVersion) {
+    const response = await request<JsonApiResponse<Course>>(
+      `/courses/${encodeURIComponent(courseId)}`, 'No se pudo actualizar el curso.', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...input, rowVersion }),
+      },
+    )
+    return { data: courseDto(response.data) }
+  },
+
+  async deleteCourse(courseId) {
+    return request<JsonApiResponse<{ requestId: string; status: string }>>(
+      `/courses/${encodeURIComponent(courseId)}`, 'No se pudo solicitar la eliminación del curso.',
+      { method: 'DELETE' },
+    )
   },
 
   async getCourseMaterials(courseId) {

@@ -40,6 +40,7 @@ export interface Course {
   icon: string;
   nextTopic: string;
   lastActivity: string
+  rowVersion?: number
 }
 
 export interface NewCourse {

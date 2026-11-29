@@ -47,6 +47,8 @@ interface AppDataContextValue {
   sendPrompt: (courseId: string, content: string, files?: File[]) => Promise<void>
 
   addCourse: (course: NewCourse) => Promise<Course>
+  updateCourse: (courseId: string, course: NewCourse) => Promise<Course>
+  removeCourse: (courseId: string) => Promise<void>
   addMaterials: (courseId: string, files: File[]) => Promise<MaterialFile[]>
   removeMaterial: (courseId: string, materialId: string) => Promise<void>
   refreshMaterials: (courseId: string) => Promise<void>
@@ -327,6 +329,23 @@ export function AppDataProvider({
     return course
   }, [api])
 
+  const updateCourse = useCallback(async (courseId: string, input: NewCourse) => {
+    const current = courses.find((course) => course.id === courseId)
+    if (!current) throw new Error('No se encontró el curso.')
+    if (current.rowVersion == null) throw new Error('No se pudo verificar la versión del curso. Recarga la página e inténtalo de nuevo.')
+    const response = await api.updateCourse(courseId, input, current.rowVersion)
+    setCourses((items) => items.map((course) => course.id === courseId ? response.data : course))
+    return response.data
+  }, [api, courses])
+
+  const removeCourse = useCallback(async (courseId: string) => {
+    await api.deleteCourse(courseId)
+    setCourses((items) => items.filter((course) => course.id !== courseId))
+    setMaterialsByCourse((items) => { const next = { ...items }; delete next[courseId]; return next })
+    setMessagesByCourse((items) => { const next = { ...items }; delete next[courseId]; return next })
+    setGraphsByCourse((items) => { const next = { ...items }; delete next[courseId]; return next })
+  }, [api])
+
   // Context value
 
   const value = useMemo(
@@ -341,6 +360,8 @@ export function AppDataProvider({
       loadError,
       sendPrompt,
       addCourse,
+      updateCourse,
+      removeCourse,
       addMaterials,
       removeMaterial,
       refreshMaterials,
@@ -356,6 +377,8 @@ export function AppDataProvider({
       loadError,
       sendPrompt,
       addCourse,
+      updateCourse,
+      removeCourse,
       addMaterials,
       removeMaterial,
       refreshMaterials,
