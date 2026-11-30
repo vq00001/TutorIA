@@ -1,0 +1,24 @@
+name: Backend tests
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  backend-tests:
+    name: Backend tests with PostgreSQL
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Build test images
+        run: docker compose --profile test build test-db-init backend-test
+
+      - name: Run pytest
+        run: docker compose --profile test run --rm backend-test
