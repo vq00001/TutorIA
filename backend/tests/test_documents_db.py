@@ -2,9 +2,10 @@ from hashlib import sha256
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import func, insert, select, update
+from sqlalchemy import func, insert, select, text, update
 from sqlalchemy.exc import IntegrityError, ProgrammingError
 
+from backend.storage.file_storage import read_file
 from db.connection import set_user_context
 from db.courses import courses, create_course, memberships, update_course
 from db.documents import (
@@ -13,7 +14,6 @@ from db.documents import (
     document_versions,
     documents,
     download_document,
-    file_contents,
     list_documents,
     register_upload,
 )
@@ -82,15 +82,14 @@ def test_upload_stores_original_bytes_and_lists_metadata(postgres, course_contex
     assert item["processing_status"] == "uploaded"
     assert "bytes" not in item
 
-    with pytest.raises(ProgrammingError), postgres.begin_nested():
-        postgres.execute(select(file_contents.c.bytes))
+    original = download_document(postgres, course, identifier)
+    assert read_file(original.storage_key) == data
     postgres.exec_driver_sql("RESET ROLE")
-    assert (
-        postgres.scalar(
-            select(file_contents.c.bytes).where(file_contents.c.document_id == identifier)
+    if postgres.scalar(text("SELECT to_regclass('app.file_contents')")) is not None:
+        assert not postgres.scalar(
+            text("SELECT EXISTS (SELECT FROM app.file_contents WHERE document_id = :document)"),
+            {"document": identifier},
         )
-        == data
-    )
 
 
 def test_duplicate_is_scoped_to_class_and_a_correction_is_independent(postgres, course_context):
@@ -108,7 +107,7 @@ def test_duplicate_is_scoped_to_class_and_a_correction_is_independent(postgres, 
     assert {row["id"] for row in list_documents(postgres, course, limit=10)} == {first, corrected}
 
     postgres.exec_driver_sql("RESET ROLE")
-    for table in (documents, document_versions, file_contents):
+    for table in (documents, document_versions):
         assert (
             postgres.scalar(
                 select(func.count()).select_from(table).where(table.c.course_id == course)
@@ -187,12 +186,10 @@ def test_download_returns_original_to_members_and_hides_it_from_outsiders(postgr
 
     set_user_context(postgres, owner)
     result = download_document(postgres, course, identifier)
-    assert dict(result) == {
-        "original_name": "Guía.pdf",
-        "mime_type": "application/pdf",
-        "size_bytes": len(payload),
-        "bytes": payload,
-    }
+    assert result.original_name == "Guía.pdf"
+    assert result.mime_type == "application/pdf"
+    assert result.size_bytes == len(payload)
+    assert read_file(result.storage_key) == payload
     other_course = create_course(postgres, name="Otro curso")
     assert download_document(postgres, other_course, identifier) is None
 
@@ -245,7 +242,7 @@ def test_delete_removes_content_and_releases_hash(postgres, course_context, acto
     )
 
     postgres.exec_driver_sql("RESET ROLE")
-    for table in (documents, document_versions, file_contents):
+    for table in (documents, document_versions):
         assert (
             postgres.scalar(
                 select(func.count())
@@ -277,7 +274,7 @@ def test_other_students_cannot_delete_and_archived_courses_allow_only_download(
     set_user_context(postgres, owner)
     assert update_course(postgres, course, 1, status="archived")
     assert (
-        download_document(postgres, course, identifier)["bytes"]
+        read_file(download_document(postgres, course, identifier).storage_key)
         == "contenido de la coordinación".encode()
     )
     with pytest.raises(ProgrammingError, match="NOT_AUTHORIZED"), postgres.begin_nested():
@@ -293,6 +290,43 @@ def test_rollback_preserves_original_and_hash(postgres, course_context):
     assert delete_document(postgres, course, identifier)
     savepoint.rollback()
 
-    assert download_document(postgres, course, identifier)["bytes"] == payload
+    assert read_file(download_document(postgres, course, identifier).storage_key) == payload
     with pytest.warns(DuplicateDocumentWarning):
         assert _upload(postgres, course, payload) is None
+
+
+def test_legacy_original_is_migrated_and_verified_before_retirement(postgres, course_context):
+    from db.document_storage import migrate_originals, retire_legacy_originals
+
+    course, _, _, _ = course_context
+    payload = b"Original migrado"
+    identifier = _upload(postgres, course, payload)
+    postgres.exec_driver_sql("RESET ROLE")
+    if postgres.scalar(text("SELECT to_regclass('app.file_contents')")) is not None:
+        pytest.skip("La prueba de migración necesita una base sin respaldos de bytea previos")
+
+    versions = document_versions.c
+    version = postgres.scalar(select(versions.id).where(versions.document_id == identifier))
+    postgres.exec_driver_sql("""
+        CREATE TABLE app.file_contents (version_id uuid PRIMARY KEY, bytes bytea NOT NULL)
+    """)
+    postgres.execute(
+        text("INSERT INTO app.file_contents (version_id, bytes) VALUES (:version, :bytes)"),
+        {"version": version, "bytes": payload},
+    )
+    postgres.exec_driver_sql("""
+        ALTER TABLE app.document_versions DROP CONSTRAINT document_original_storage
+    """)
+    postgres.execute(
+        update(document_versions).where(versions.id == version).values(storage_key=None)
+    )
+
+    migrate_originals(postgres)
+    migrate_originals(postgres)
+    key = postgres.scalar(select(versions.storage_key).where(versions.id == version))
+    assert read_file(key) == payload
+    assert postgres.scalar(text("SELECT count(*) FROM app.file_contents")) == 1
+
+    retire_legacy_originals(postgres)
+    assert postgres.scalar(text("SELECT to_regclass('app.file_contents')")) is None
+    assert read_file(key) == payload

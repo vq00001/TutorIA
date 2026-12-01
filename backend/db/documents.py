@@ -2,6 +2,7 @@
 
 import warnings
 from datetime import datetime
+from hashlib import sha256
 from uuid import UUID
 
 from sqlalchemy import (
@@ -28,7 +29,10 @@ from sqlalchemy import (
 )
 from sqlalchemy.engine import Connection, RowMapping
 
+from backend.storage.file_storage import write_file
+
 from .courses import courses
+from .document_storage import lock_file_writes
 
 documents = Table(
     "documents",
@@ -65,6 +69,7 @@ document_versions = Table(
     Column("mime_type", String(120), nullable=False),
     Column("size_bytes", BigInteger, nullable=False),
     Column("sha256", LargeBinary(32), nullable=False),
+    Column("storage_key", Text),
     Column("uploaded_by", Uuid, ForeignKey("app.users.id", ondelete="RESTRICT"), nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
     Column("status", Text, nullable=False, server_default="uploaded"),
@@ -87,26 +92,6 @@ document_versions = Table(
     ),
 )
 
-file_contents = Table(
-    "file_contents",
-    courses.metadata,
-    Column("version_id", Uuid, primary_key=True),
-    Column("course_id", Uuid, nullable=False),
-    Column("document_id", Uuid, nullable=False),
-    Column("bytes", LargeBinary, nullable=False),
-    Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
-    ForeignKeyConstraint(
-        ["course_id", "document_id", "version_id"],
-        [
-            "app.document_versions.course_id",
-            "app.document_versions.document_id",
-            "app.document_versions.id",
-        ],
-        ondelete="CASCADE",
-    ),
-)
-
-
 class DuplicateDocumentWarning(UserWarning):
     """Se descartó una carga porque los mismos bytes ya existen en la clase."""
 
@@ -115,9 +100,14 @@ def install_documents(conn: Connection) -> None:
     """Instala el almacenamiento y las operaciones autorizadas de documentos."""
     documents.create(conn, checkfirst=True)
     document_versions.create(conn, checkfirst=True)
-    file_contents.create(conn, checkfirst=True)
+    conn.exec_driver_sql(
+        "ALTER TABLE app.document_versions ADD COLUMN IF NOT EXISTS storage_key text"
+    )
+    conn.exec_driver_sql(
+        "DROP FUNCTION IF EXISTS app.register_document(uuid, text, text, bytea, text, text, text, text[])"
+    )
 
-    for table in (documents, document_versions, file_contents):
+    for table in (documents, document_versions):
         conn.exec_driver_sql(f"ALTER TABLE app.{table.name} ENABLE ROW LEVEL SECURITY")
         conn.exec_driver_sql(f"ALTER TABLE app.{table.name} FORCE ROW LEVEL SECURITY")
 
@@ -140,16 +130,16 @@ def install_documents(conn: Connection) -> None:
 
     conn.exec_driver_sql(
         """CREATE OR REPLACE FUNCTION app.register_document(
-            cid uuid, filename text, content_type text, payload bytea,
+            cid uuid, filename text, content_type text, file_size bigint, digest bytea,
             document_title text, document_subject text, document_description text, document_authors text[]
-        ) RETURNS uuid
+        ) RETURNS TABLE (document_id uuid, storage_key text)
         LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp
         AS $$
         DECLARE
             actor uuid := app.course_actor();
-            digest bytea;
             doc_id uuid;
             file_id uuid := gen_random_uuid();
+            file_key text;
         BEGIN
             PERFORM 1 FROM app.courses WHERE id = cid AND status = 'active' FOR SHARE;
             IF NOT FOUND OR NOT app.has_course_role(cid, ARRAY['student', 'coordinator']) THEN
@@ -160,7 +150,6 @@ def install_documents(conn: Connection) -> None:
                 RAISE EXCEPTION 'NOT_AUTHORIZED' USING ERRCODE = '42501';
             END IF;
 
-            digest := sha256(payload);
             INSERT INTO app.documents (
                 id, course_id, uploaded_by, title, subject, description, authors, upload_sha256
             ) VALUES (
@@ -170,31 +159,31 @@ def install_documents(conn: Connection) -> None:
             ON CONFLICT (course_id, upload_sha256) DO NOTHING
             RETURNING id INTO doc_id;
             IF NOT FOUND THEN
-                RETURN NULL;
+                RETURN;
             END IF;
 
+            file_key := 'documents-v1/' || cid || '/' || doc_id || '/' || file_id || '/original';
             INSERT INTO app.document_versions (
-                id, course_id, document_id, version_no, original_name, mime_type, size_bytes, sha256, uploaded_by
-            ) VALUES (file_id, cid, doc_id, 1, filename, content_type, octet_length(payload), digest, actor);
-            INSERT INTO app.file_contents (version_id, course_id, document_id, bytes)
-            VALUES (file_id, cid, doc_id, payload);
-            RETURN doc_id;
+                id, course_id, document_id, version_no, original_name, mime_type,
+                size_bytes, sha256, uploaded_by, storage_key
+            ) VALUES (file_id, cid, doc_id, 1, filename, content_type, file_size, digest, actor, file_key);
+            RETURN QUERY SELECT doc_id, file_key;
         END
         $$"""
     )
+    conn.exec_driver_sql("DROP FUNCTION IF EXISTS app.download_document(uuid, uuid)")
     conn.exec_driver_sql(
         """CREATE OR REPLACE FUNCTION app.download_document(cid uuid, did uuid)
-        RETURNS TABLE (original_name varchar, mime_type varchar, size_bytes bigint, bytes bytea)
+        RETURNS TABLE (original_name varchar, mime_type varchar, size_bytes bigint, storage_key text)
         LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
         AS $$
-            SELECT v.original_name, v.mime_type, v.size_bytes, f.bytes
+            SELECT v.original_name, v.mime_type, v.size_bytes, v.storage_key
             FROM app.documents AS d
             JOIN app.document_versions AS v
               ON v.course_id = d.course_id AND v.document_id = d.id
-            JOIN app.file_contents AS f
-              ON f.course_id = v.course_id AND f.document_id = v.document_id AND f.version_id = v.id
             WHERE d.course_id = cid AND d.id = did AND d.status = 'active'
               AND v.version_no = 1 AND v.status <> 'purged'
+              AND v.storage_key IS NOT NULL
               AND app.has_course_role(cid, ARRAY['student', 'coordinator'])
         $$"""
     )
@@ -252,7 +241,7 @@ def install_documents(conn: Connection) -> None:
         $$"""
     )
     signatures = (
-        "app.register_document(uuid, text, text, bytea, text, text, text, text[]), "
+        "app.register_document(uuid, text, text, bigint, bytea, text, text, text, text[]), "
         "app.download_document(uuid, uuid), app.delete_document(uuid, uuid)"
     )
     conn.exec_driver_sql(f"REVOKE ALL ON FUNCTION {signatures} FROM PUBLIC")
@@ -273,26 +262,29 @@ def register_upload(
     warn_on_duplicate: bool = True,
 ) -> UUID | None:
     """Crea un documento independiente o avisa y devuelve None ante un duplicado."""
-    statement = select(
-        func.app.register_document(
-            course_id,
-            filename,
-            mime_type,
-            data,
-            title or filename,
-            subject,
-            description,
-            cast(authors or [], ARRAY(Text)),
-        )
-    )
-    identifier = conn.scalar(statement)
-    if identifier is None and warn_on_duplicate:
-        warnings.warn(
-            f"Archivo duplicado descartado: {filename!r}",
-            DuplicateDocumentWarning,
-            stacklevel=2,
-        )
-    return identifier
+    lock_file_writes(conn)
+    original = func.app.register_document(
+        course_id,
+        filename,
+        mime_type,
+        len(data),
+        sha256(data).digest(),
+        title or filename,
+        subject,
+        description,
+        cast(authors or [], ARRAY(Text)),
+    ).table_valued("document_id", "storage_key")
+    row = conn.execute(select(original)).one_or_none()
+    if row is None:
+        if warn_on_duplicate:
+            warnings.warn(
+                f"Archivo duplicado descartado: {filename!r}",
+                DuplicateDocumentWarning,
+                stacklevel=2,
+            )
+        return None
+    write_file(row.storage_key, data)
+    return row.document_id
 
 
 def _document_metadata(course_id: UUID):
@@ -348,16 +340,16 @@ def download_document(
     course_id: UUID,
     document_id: UUID,
 ) -> RowMapping | None:
-    """Devuelve el archivo original y sus metadatos si la clase es visible."""
+    """Devuelve la referencia autorizada al archivo original."""
     original = func.app.download_document(course_id, document_id).table_valued(
         "original_name",
         "mime_type",
         "size_bytes",
-        "bytes",
+        "storage_key",
     )
     return conn.execute(select(original)).mappings().one_or_none()
 
 
 def delete_document(conn: Connection, course_id: UUID, document_id: UUID) -> bool:
-    """Borra el documento y su archivo. Devuelve False si el documento ya no existe."""
+    """Retira el documento y registra el borrado físico de sus archivos."""
     return conn.scalar(select(func.app.delete_document(course_id, document_id))) is True

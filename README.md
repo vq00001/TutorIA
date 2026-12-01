@@ -72,11 +72,13 @@ En el mapa de un curso sin conceptos, el coordinador puede subir un `.txt` o
 material al curso no genera el grafo automáticamente. En **Materiales**, los
 documentos avanzan de «En cola» a «Procesando» y «Listo» cuando el worker
 termina la ingestión; la vista consulta el estado cada cinco segundos.
-Los archivos se pueden revisar en `archivos/<curso>-<id>/`: se conserva el
-original y, para cada PDF válido, el worker guarda también un `.md` convertido
-con el mismo nombre base. En Docker, `archivos/` se comparte entre la API y el
-worker y queda visible en la raíz del proyecto. Los PDF con tablas o imágenes
-siguen admitidos; se rechazan los PDF corruptos, protegidos o sin texto extraíble.
+Los originales se guardan en
+`archivos/documents-v1/<curso-id>/<documento-id>/<versión-id>/original`.
+Por cada PDF procesado, el worker conserva también `<ejecución-id>.md` junto al
+original. La interfaz conserva el nombre del archivo subido. El volumen
+`archivos/` se comparte entre la API, el worker y el mantenimiento.
+Los PDF con tablas o imágenes siguen admitidos; se rechazan los PDF corruptos,
+protegidos o sin texto extraíble.
 
 ## Estructura del proyecto
 

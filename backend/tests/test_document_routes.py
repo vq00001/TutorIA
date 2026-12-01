@@ -3,14 +3,14 @@ from contextlib import nullcontext
 
 import pymupdf
 from fastapi.testclient import TestClient
-from sqlalchemy import insert
+from sqlalchemy import insert, select
 
 from backend.api import app as http_api
 from backend.api.routes import dependencies
 from backend.db.sessions import issue_session
 from backend.storage import file_storage
 from db.courses import create_course, memberships
-from db.documents import DuplicateDocumentWarning
+from db.documents import DuplicateDocumentWarning, document_versions
 
 from .test_courses import _as_user, _user
 
@@ -103,11 +103,11 @@ def test_document_upload_accepts_text_and_pdfs_with_tables_or_images(
     )
 
     assert response.status_code == 202
-    (course_folder,) = list(tmp_path.iterdir())
-    assert course_folder.name.startswith("calculo-iii-")
-    saved_files = {
-        path.name.rsplit("_", 1)[-1]: path.read_bytes() for path in course_folder.iterdir()
-    }
+    references = postgres.execute(
+        select(document_versions.c.original_name, document_versions.c.storage_key)
+        .where(document_versions.c.course_id == course)
+    ).all()
+    saved_files = {name: file_storage.read_file(key) for name, key in references}
     assert saved_files == {
         "guia.md": b"# Apuntes",
         "resumen.txt": "Apuntes de cálculo".encode(),
@@ -126,9 +126,11 @@ def test_document_upload_accepts_text_and_pdfs_with_tables_or_images(
             },
         )
         assert accepted.status_code == 202
-        document_id = accepted.json()["data"][0]["documentId"].replace("-", "")
-        saved = course_folder / f"{document_id}_{filename}"
-        assert saved.read_bytes() == pdf
+        key = postgres.scalar(
+            select(document_versions.c.storage_key)
+            .where(document_versions.c.course_id == course, document_versions.c.original_name == filename)
+        )
+        assert file_storage.read_file(key) == pdf
 
 
 def test_document_detail_download_and_delete_follow_membership(postgres, monkeypatch):
@@ -172,3 +174,39 @@ def test_document_detail_download_and_delete_follow_membership(postgres, monkeyp
     assert client.get(path, headers=headers(owner)).status_code == 404
     assert client.get(path + "/download", headers=headers(owner)).status_code == 404
     assert client.delete(path, headers=headers(owner)).status_code == 404
+
+
+def test_failed_batch_storage_can_retry_with_same_key(postgres, monkeypatch):
+    from backend.db import documents as document_repository
+    from backend.db.document_storage import cleanup_orphans
+
+    owner = _user(postgres)
+    token = issue_session(postgres, owner)
+    _as_user(postgres, owner)
+    course = create_course(postgres, name="Carga reintentable")
+    monkeypatch.setattr(dependencies, "transaction", lambda: nullcontext(postgres))
+    client = TestClient(http_api.app)
+    path = f"/api/v1/courses/{course}/documents"
+    headers = {"Authorization": f"Bearer {token}", "Idempotency-Key": "retry"}
+    files = [
+        ("files", ("uno.md", b"# Primero", "text/markdown")),
+        ("files", ("dos.md", b"# Segundo", "text/markdown")),
+    ]
+
+    def write_with_failure(key, data):
+        if data == b"# Segundo":
+            raise OSError("storage unavailable")
+        file_storage.write_file(key, data)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(document_repository, "write_file", write_with_failure)
+        failed = client.post(path, files=files, headers=headers)
+    assert failed.status_code == 503
+    assert client.get(path, headers=headers).json()["data"] == []
+
+    retried = client.post(path, files=files, headers=headers)
+    assert retried.status_code == 202
+    assert len(retried.json()["data"]) == 2
+    postgres.exec_driver_sql("RESET ROLE")
+    assert cleanup_orphans(postgres) == 1
+    assert len(list(file_storage.managed_files())) == 2

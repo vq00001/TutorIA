@@ -20,7 +20,7 @@ from ...db.documents import (
 )
 from ...db.idempotency import run_idempotent
 from ...db.submissions import enqueue_upload
-from ...storage.file_storage import store_uploaded_document
+from ...storage.file_storage import read_file
 from .dependencies import AuthenticatedConnection, ErrorResponse, error_response
 
 router = APIRouter(tags=["Documents"])
@@ -134,7 +134,7 @@ def documents_index(
     "/courses/{courseId}/documents",
     status_code=202,
     response_model=UploadResponse,
-    responses={**_ERRORS, **{code: {"model": ErrorResponse} for code in (403, 409, 413, 415, 429)}},
+    responses={**_ERRORS, **{code: {"model": ErrorResponse} for code in (403, 409, 413, 415, 429, 503)}},
 )
 def documents_upload(
     courseId: UUID,
@@ -216,15 +216,10 @@ def documents_upload(
         if sqlstate == "42501":
             return error_response(403, "UPLOAD_FORBIDDEN", "La cuenta no puede cargar documentos.")
         raise
-    for (name, _mime, data), item in zip(batch, result):
-        if item["document_id"] is not None:
-            store_uploaded_document(
-                course_name=course.name,
-                course_id=courseId,
-                document_id=UUID(item["document_id"]),
-                filename=name,
-                content=data,
-            )
+    except OSError:
+        return error_response(
+            503, "DOCUMENT_STORAGE_UNAVAILABLE", "El almacenamiento no está disponible."
+        )
     return UploadResponse(
         data=[
             UploadResult(
@@ -274,6 +269,7 @@ def documents_detail(
     response_class=Response,
     responses={
         **_ERRORS,
+        503: {"model": ErrorResponse},
         200: {
             "content": {
                 "application/octet-stream": {"schema": {"type": "string", "format": "binary"}}
@@ -287,9 +283,13 @@ def documents_download(
     original = download_document(connection, courseId, documentId)
     if original is None:
         return _not_found()
+    try:
+        content = read_file(original.storage_key)
+    except OSError:
+        return error_response(503, "DOCUMENT_STORAGE_UNAVAILABLE", "El archivo no está disponible.")
     filename = quote(original.original_name, safe="")
     return Response(
-        content=bytes(original.bytes),
+        content=content,
         media_type="application/octet-stream",
         headers={
             "Content-Disposition": f"attachment; filename*=UTF-8''{filename}",

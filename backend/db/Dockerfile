@@ -7,6 +7,7 @@ RUN python -c 'import subprocess, sys, tomllib; deps = tomllib.load(open("pyproj
 
 COPY __init__.py ./backend/
 COPY db/ ./backend/db/
+COPY storage/ ./backend/storage/
 CMD ["python", "-m", "backend.db.initialize"]
 
 FROM db-init AS test
@@ -20,7 +21,6 @@ COPY experiments/ ./experiments/
 COPY integrations/ ./integrations/
 COPY knowledge_graph/ ./knowledge_graph/
 COPY rag/ ./rag/
-COPY storage/ ./storage/
 COPY utilities/ ./utilities/
 COPY workers/ ./workers/
 COPY tests/ ./tests/

@@ -16,10 +16,11 @@ from sqlalchemy.exc import SQLAlchemyError
 from ..core.config import Config
 from ..db.connection import set_user_context
 from ..db.jobs import claim_job, fail_job, recover_jobs, renew_job_lease
-from ..db.processing import get_processing_course_name, get_processing_source, vector_text
+from ..db.document_storage import lock_file_writes
+from ..db.processing import get_processing_source, vector_text
 from ..integrations.embeddings import embed
 from ..rag.chunking import chunk_text, count_tokens
-from ..storage.file_storage import store_converted_markdown
+from ..storage.file_storage import markdown_key, read_file, write_file
 
 _PARSER_VERSION = "utf8-pdf-md-v1"
 
@@ -76,8 +77,8 @@ def chunks_for_publication(text: str, title: str, config: Config):
             break
         spans.append((match.start(), match.end(), match.group()))
     if not spans:
-        # El fragmentador puede recomponer párrafos o títulos. El original sigue
-        # en file_contents; esta representación normalizada da offsets exactos.
+        # El fragmentador puede recomponer párrafos o títulos. Esta representación
+        # normalizada da offsets exactos y el original se conserva en el volumen.
         text = "\n\n".join(child.text for child in children)
         position = 0
         for child in children:
@@ -152,23 +153,19 @@ def process_job(engine, job, config: Config, space_id: UUID) -> None:
         return
     with engine.begin() as connection:
         set_user_context(connection, job.requested_by)
-        course_name = get_processing_course_name(connection, run_id)
         source = get_processing_source(connection, run_id)
-    if source is None or source.bytes is None:
+    if source is None:
         raise ValueError("DOCUMENT_SOURCE_MISSING")
-    if course_name is None:
-        raise ValueError("COURSE_NOT_FOUND")
-    text = extract_document_text(source.original_name, bytes(source.bytes))
-    if source.original_name.lower().endswith(".pdf"):
-        store_converted_markdown(
-            course_name=course_name,
-            course_id=job.course_id,
-            document_id=job.target_id,
-            original_filename=source.original_name,
-            content=text.encode("utf-8"),
-        )
+    text = extract_document_text(source.original_name, read_file(source.storage_key))
+    converted_key = (
+        markdown_key(source.storage_key, run_id)
+        if source.original_name.lower().endswith(".pdf")
+        else None
+    )
     extracted_text, parents, children = chunks_for_publication(text, source.original_name, config)
     with engine.begin() as connection:
+        if converted_key is not None:
+            lock_file_writes(connection)
         result = connection.scalar(
             select(
                 func.app.publish_ingestion_job(
@@ -178,11 +175,14 @@ def process_job(engine, job, config: Config, space_id: UUID) -> None:
                     extracted_text,
                     cast(parents, JSONB),
                     cast(children, JSONB),
+                    converted_key is not None,
                 )
             )
         )
         if result != run_id:
             raise ValueError("INGESTION_PUBLICATION_REJECTED")
+        if converted_key is not None:
+            write_file(converted_key, text.encode("utf-8"))
 
 
 def main() -> None:
@@ -226,6 +226,7 @@ def main() -> None:
                 print(f"Documento procesado: {job.target_id}", flush=True)
             except (
                 KeyError,
+                OSError,
                 TypeError,
                 ValueError,
                 SQLAlchemyError,

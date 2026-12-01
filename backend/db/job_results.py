@@ -46,8 +46,8 @@ _OPERATIONS = (
     ),
     (
         "publish_ingestion_job",
-        "rid uuid, source_text text, parents jsonb, children jsonb",
-        "uuid, text, jsonb, jsonb",
+        "rid uuid, source_text text, parents jsonb, children jsonb, has_markdown boolean",
+        "uuid, text, jsonb, jsonb, boolean",
         "ingest_document",
         "CASE WHEN app.publish_document_processing_internal(rid, source_text, parents, children) THEN rid END",
         True,
@@ -56,6 +56,9 @@ _OPERATIONS = (
 
 
 def install_job_results(conn: Connection) -> None:
+    conn.exec_driver_sql(
+        "DROP FUNCTION IF EXISTS app.publish_ingestion_job(uuid, uuid, uuid, text, jsonb, jsonb)"
+    )
     conn.exec_driver_sql(
         f"""CREATE OR REPLACE FUNCTION app.lock_job_result(jid uuid, token uuid, kinds text[])
         RETURNS app.jobs
@@ -168,8 +171,18 @@ def _operation_checks(name: str) -> tuple[str, str]:
             ) THEN
                 RAISE EXCEPTION 'INVALID_JOB_TARGET' USING ERRCODE = '42501';
             END IF;
-        """,
-            "",
+            """,
+            """
+            IF has_markdown AND result IS NOT NULL THEN
+                UPDATE app.processing_runs r
+                SET markdown_key = regexp_replace(v.storage_key, 'original$', rid::text || '.md')
+                FROM app.document_versions v
+                WHERE r.id = rid AND r.version_id = v.id AND v.storage_key IS NOT NULL;
+                IF NOT FOUND THEN
+                    RAISE EXCEPTION 'DOCUMENT_SOURCE_MISSING' USING ERRCODE = '55000';
+                END IF;
+            END IF;
+            """,
         )
     if name == "publish_chat_job":
         return (

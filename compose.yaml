@@ -201,6 +201,9 @@ services:
       POSTGRES_HOST: db
       API_DB_PASSWORD: ${API_DB_PASSWORD:-tutoria_local_api}
       WORKER_DB_PASSWORD: ${WORKER_DB_PASSWORD:-tutoria_local_worker}
+      TUTORIA_FILES_DIR: /app/archivos
+    volumes:
+      - ./archivos:/app/archivos
     depends_on:
       db:
         condition: service_healthy

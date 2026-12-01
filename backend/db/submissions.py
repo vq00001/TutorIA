@@ -54,7 +54,7 @@ def enqueue_upload(
     deadline_at: datetime,
     **metadata,
 ) -> dict[str, str | None]:
-    """Guarda y encola una carga dentro de la transacción del llamador."""
+    """Registra el original del volumen y encola la ingesta en la misma transacción."""
     document = register_upload(
         conn, course_id=course_id, data=data, filename=filename, mime_type=mime_type, **metadata
     )
