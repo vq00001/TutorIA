@@ -67,9 +67,9 @@ arrancar. Este archivo adicional también activa inmediatamente las cuentas
 creadas desde el registro para poder probarlas sin servicio de correo. Es solo
 para pruebas en el equipo local.
 
-En el mapa de un curso sin conceptos, el coordinador puede subir un `.txt` o
-`.md`, revisar la propuesta de nodos y dependencias y guardarla. Subir un
-material al curso no genera el grafo automáticamente. En **Materiales**, los
+En el mapa de un curso sin conceptos, el coordinador puede subir un PDF con
+texto extraíble, un `.txt` o `.md`, revisar la propuesta de nodos y dependencias
+y guardarla. Subir un material al curso no genera el grafo automáticamente. En **Materiales**, los
 documentos avanzan de «En cola» a «Procesando» y «Listo» cuando el worker
 termina la ingestión; la vista consulta el estado cada cinco segundos.
 Los archivos se pueden revisar en `archivos/<curso>-<id>/`: se conserva el

@@ -38,6 +38,22 @@ export async function previewCourseGraph(courseId: string, text: string, title: 
   return response.data
 }
 
+export async function previewCourseGraphPdf(
+  courseId: string,
+  file: File,
+  targetConcepts: number | null,
+): Promise<GraphProposal> {
+  const form = new FormData()
+  form.append('file', file)
+  if (targetConcepts !== null) form.append('targetConcepts', String(targetConcepts))
+  const response = await request<JsonApiResponse<GraphProposal>>(
+    `/courses/${encodeURIComponent(courseId)}/knowledge-graph/preview-pdf`,
+    'No se pudo generar la propuesta del grafo.',
+    { method: 'POST', body: form },
+  )
+  return response.data
+}
+
 export async function applyCourseGraph(courseId: string, proposal: GraphProposal): Promise<void> {
   await request(
     `/courses/${encodeURIComponent(courseId)}/knowledge-graph/apply`,
