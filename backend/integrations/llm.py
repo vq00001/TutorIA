@@ -16,6 +16,59 @@ def _get_headers(config: Config) -> dict[str, str]:
     return headers
 
 
+def _get_model_by_id(
+    config: Config,
+    model_id: str,
+) -> dict[str, Any]:
+    models = info_models(config)
+
+    target = next(
+        (
+            model for model in models
+            if model.get("model_info", {}).get("id") == model_id
+        ),
+        None,
+    )
+
+    if target is None:
+        raise ValueError(f"Modelo no encontrado: {model_id}")
+
+    return target
+
+
+def _get_model_by_name(
+    config: Config,
+    model_name: str,
+) -> dict[str, Any]:
+    models = info_models(config)
+
+    target = next(
+        (
+            model for model in models
+            if model.get("model_name") == model_name
+        ),
+        None,
+    )
+
+    if target is None:
+        raise ValueError(f"Modelo no encontrado: {model_name}")
+
+    return target
+
+
+def _ensure_dynamic_model(
+    config: Config,
+    model_id: str,
+) -> dict[str, Any]:
+    model = _get_model_by_id(config, model_id)
+
+    if not model.get("model_info", {}).get("db_model", False):
+        raise ValueError(
+            "No se pueden modificar modelos estáticos definidos en YAML"
+        )
+
+    return model
+
 # ----------------------------------------------------------------------------
 # Funciones para hablar con el modelo
 # ----------------------------------------------------------------------------
@@ -27,7 +80,7 @@ def chat_completion(
     temperature: float = 0,
     max_tokens: int = 500,
     timeout: int = 180,
-    response_format: dict[str, str] | None = None,
+    response_format: dict[str, Any] | None = None,
 ) -> str:
     response = requests.post(
         f"{config.gateway_url}/v1/chat/completions",
@@ -72,10 +125,19 @@ def generate_answer(config: Config, question: str, documents: list[dict[str, Any
     return chat_completion(config, prompt, temperature=0, max_tokens=500, timeout=180)
 
 
+# ----------------------------------------------------------------------------
+# Funciones para administrar modelos en LiteLLM
+# ----------------------------------------------------------------------------
 
 # TODO: Es necesario registrar el modelo al usuario, con tal de saber que modelo son de que usuario
 def add_model(config: Config, model_internal_name: str, model_external_name: str, api_key: str) -> None:
     """Agrega un modelo a la lista de modelos disponibles en LiteLLM."""
+    try:
+        _get_model_by_name(config, model_internal_name)
+        raise ValueError(f"Ya existe un modelo con el nombre interno '{model_internal_name}'")
+    except ValueError:
+        pass  # El modelo no existe, podemos agregarlo
+
     response = requests.post(
         f"{config.gateway_url}/model/new",
         headers=_get_headers(config),
@@ -109,15 +171,116 @@ def info_models(config: Config) -> list[dict[str, Any]]:
     return data
 
 
+def _update_model(config: Config, model_id: str, body: dict[str, Any]) -> dict[str, Any]:
+    """Actualiza el nombre de un modelo en la lista de modelos disponibles en LiteLLM."""
+    _ensure_dynamic_model(config, model_id)
+    response = requests.patch(
+        f"{config.gateway_url}/model/{model_id}/update",
+        headers=_get_headers(config),
+        json=body,
+        timeout=30,
+    )
+    response.raise_for_status()
+
+    return response.json()
+
+
+def rename_model(config: Config, model_id: str, new_name: str) -> dict[str, Any]:
+    """Renombra un modelo en la lista de modelos disponibles en LiteLLM."""
+    return _update_model(config, model_id, {"model_name": new_name})
+
+
+def update_model_api_key(
+    config: Config,
+    model_id: str,
+    new_api_key: str,
+) -> dict[str, Any]:
+    """Actualiza la API key de un modelo en la lista de modelos disponibles en LiteLLM."""
+    return _update_model(config, model_id, {"litellm_params": {"api_key": new_api_key}})
+
+
 # TODO: Es necesario validar que el modelo a eliminar sea uno que haya sido agregado por el usuario y no un modelo predeterminado del sistema o de otro usuario
 def delete_model(config: Config, model_id: str) -> None:
     """Elimina un modelo de la lista de modelos disponibles en LiteLLM."""
+    _ensure_dynamic_model(config, model_id)
     response = requests.post(
         f"{config.gateway_url}/model/delete",
         headers=_get_headers(config),
         json={"id": model_id},
         timeout=30,
     )
+    response.raise_for_status()
+
+# ----------------------------------------------------------------------------
+# Funciones para administrar modelos de respaldo (fallbacks) en LiteLLM
+# ----------------------------------------------------------------------------
+# TODO: Es necesario validar que los modelos de respaldo sean modelos que hayan sido agregados por el usuario, ademas, que no se generen dependencias circulares entre modelos
+def set_fallbacks(
+    config: Config,
+    model: str,
+    fallback_models: list[str],
+    fallback_type: str = "general",
+) -> dict[str, Any]:
+    """
+    Establece modelos de respaldo para un modelo específico en LiteLLM.
+    Deben de ir en orden de prioridad, el primero es el de mayor prioridad y el último el de menor prioridad.
+
+    Los tipos de fallback pueden ser:
+    - "general": Standard fallbacks for any error
+    - "context_window": Fallbacks for context window exceeded errors
+    - "content_policy": Fallbacks for content policy violations
+    """
+    for fallback_model in fallback_models:
+        if fallback_model == model:
+            raise ValueError(f"El modelo '{model}' no puede ser su propio modelo de respaldo")
+
+        try:
+            _get_model_by_name(config, fallback_model)
+        except ValueError:
+            raise ValueError(f"El modelo de respaldo '{fallback_model}' no existe en LiteLLM")
+
+    response = requests.post(
+        f"{config.gateway_url}/fallback",
+        headers=_get_headers(config),
+        json={
+            "model": model,
+            "fallback_models": fallback_models,
+            "fallback_type": fallback_type,
+        },
+        timeout=30,
+    )
+
+    response.raise_for_status()
+    return response.json()
+
+
+def get_fallbacks(config: Config, model: str, fallback_type: str = "general") -> list[str]:
+    """Obtiene los modelos de respaldo para un modelo específico en LiteLLM."""
+    response = requests.get(
+        f"{config.gateway_url}/fallback/{model}",
+        headers=_get_headers(config),
+        params={"fallback_type": fallback_type},
+        timeout=30,
+    )
+
+    response.raise_for_status()
+    fallback_models = response.json().get("fallback_models", [])
+
+    if not isinstance(fallback_models, list):
+        raise ValueError(f"El AI gateway retornó una respuesta inválida: {response.json()}")
+
+    return fallback_models
+
+
+def delete_fallbacks(config: Config, model: str, fallback_type: str = "general") -> None:
+    """Elimina los modelos de respaldo para un modelo específico en LiteLLM."""
+    response = requests.delete(
+        f"{config.gateway_url}/fallback/{model}",
+        headers=_get_headers(config),
+        params={"fallback_type": fallback_type},
+        timeout=30,
+    )
+
     response.raise_for_status()
 
 
