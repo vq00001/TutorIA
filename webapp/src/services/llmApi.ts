@@ -22,26 +22,6 @@ interface HistoryResponse {
   messages: MessageDto[]
 }
 
-export async function uploadPromptFiles(courseId: string, files: File[]) {
-  if (files.length === 0) return
-
-  const form = new FormData()
-  files.forEach((file) => form.append('files', file))
-
-  const response = await authorizedFetch(
-    `/api/v1/courses/${toApiCourseId(courseId)}/documents`,
-    {
-      method: 'POST',
-      headers: { 'Idempotency-Key': crypto.randomUUID() },
-      body: form,
-    },
-  )
-
-  if (!response.ok) {
-    throw new Error(await responseError(response, 'No se pudieron subir los archivos.'))
-  }
-}
-
 export async function sendPrompt(
   courseId: string,
   question: string,

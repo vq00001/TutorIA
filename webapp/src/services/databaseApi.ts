@@ -9,6 +9,7 @@ import type {
   StudentProfile,
 } from '../types'
 import { authorizedFetch } from './authApi'
+import { uploadCourseDocuments } from './documentApi'
 import { responseError } from './utils'
 
 const API_BASE_URL = '/api/v1'
@@ -93,8 +94,6 @@ interface ApiDashboardSummary {
   studyHoursPeriod: string
   studyHoursByDay: number[]
 }
-
-interface UploadResult { documentId: string | null }
 
 function courseDto(course: Course): Course {
   return {
@@ -220,27 +219,10 @@ export const databaseApi: TutorIADataApi = {
   },
 
   async createCourseMaterials(courseId, files) {
-    if (files.length === 0) return { data: [] }
-
-    const form = new FormData()
-
-    files.forEach((file) => {
-      if (!(file instanceof File)) throw new Error('Para subir materiales se necesita el archivo original.')
-      const name = file.name.toLowerCase()
-      const mimeType = name.endsWith('.pdf')
-        ? 'application/pdf'
-        : name.endsWith('.md')
-          ? 'text/markdown'
-          : 'text/plain'
-      form.append('files', new File([file], file.name, { type: mimeType }))
-    })
-
-    const uploaded = await request<JsonApiResponse<UploadResult[]>>(
-      `/courses/${encodeURIComponent(courseId)}/documents`,
-      'No se pudieron subir los materiales.',
-      { method: 'POST', headers: { 'Idempotency-Key': crypto.randomUUID() }, body: form },
-    )
-    const ids = uploaded.data.map((item) => item.documentId).filter((id): id is string => Boolean(id))
+    const uploads = await uploadCourseDocuments(courseId, files)
+    const ids = uploads.flatMap(({ documentId, duplicate }) => (
+      !duplicate && documentId ? [documentId] : []
+    ))
     const documents = await Promise.all(ids.map(async (id) => {
       const response = await request<JsonApiResponse<ApiDocument>>(
         `/courses/${encodeURIComponent(courseId)}/documents/${encodeURIComponent(id)}`,

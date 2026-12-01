@@ -314,6 +314,17 @@ def get_document_metadata(
     return conn.execute(statement).mappings().one_or_none()
 
 
+def find_document_id_by_upload_hash(
+    conn: Connection, course_id: UUID, digest: bytes
+) -> UUID | None:
+    statement = (
+        _document_metadata(course_id)
+        .with_only_columns(documents.c.id)
+        .where(documents.c.status == "active", documents.c.upload_sha256 == digest)
+    )
+    return conn.execute(statement).scalar_one_or_none()
+
+
 def list_documents(
     conn: Connection,
     course_id: UUID,

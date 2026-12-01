@@ -15,6 +15,7 @@ from ...db.courses import get_member_course
 from ...db.documents import (
     delete_document,
     download_document,
+    find_document_id_by_upload_hash,
     get_document_metadata,
     list_documents,
 )
@@ -75,6 +76,7 @@ class UploadResult(BaseModel):
     documentId: UUID | None
     jobId: UUID | None
     duplicate: bool
+    existingDocumentId: UUID | None = None
 
 
 class UploadResponse(BaseModel):
@@ -183,10 +185,15 @@ def documents_upload(
         batch.append((name, mime, data))
         fingerprint.append([name, mime, sha256(data).hexdigest()])
 
+    def existing_document_id(conn, digest: str) -> str | None:
+        identifier = find_document_id_by_upload_hash(conn, courseId, bytes.fromhex(digest))
+        return str(identifier) if identifier is not None else None
+
     def enqueue_batch(conn):
         deadline = datetime.now(timezone.utc) + timedelta(minutes=15)
-        return [
-            enqueue_upload(
+        results = []
+        for (name, mime, data), (_, _, digest) in zip(batch, fingerprint, strict=True):
+            item = enqueue_upload(
                 conn,
                 courseId,
                 deadline_at=deadline,
@@ -195,8 +202,10 @@ def documents_upload(
                 mime_type=mime,
                 warn_on_duplicate=False,
             )
-            for name, mime, data in batch
-        ]
+            if item["document_id"] is None:
+                item["existing_document_id"] = existing_document_id(conn, digest)
+            results.append(item)
+        return results
 
     try:
         result = run_idempotent(
@@ -220,16 +229,22 @@ def documents_upload(
         return error_response(
             503, "DOCUMENT_STORAGE_UNAVAILABLE", "El almacenamiento no está disponible."
         )
-    return UploadResponse(
-        data=[
+    uploads = []
+    for item, (_, _, digest) in zip(result, fingerprint, strict=True):
+        duplicate = item["document_id"] is None
+        existing = item.get("existing_document_id")
+        if duplicate and "existing_document_id" not in item:
+            # Las respuestas idempotentes guardadas antes del cambio carecen de esta referencia.
+            existing = existing_document_id(connection, digest)
+        uploads.append(
             UploadResult(
                 documentId=item["document_id"],
                 jobId=item["job_id"],
-                duplicate=item["document_id"] is None,
+                duplicate=duplicate,
+                existingDocumentId=existing,
             )
-            for item in result
-        ]
-    )
+        )
+    return UploadResponse(data=uploads)
 
 
 @router.get(

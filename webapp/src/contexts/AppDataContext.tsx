@@ -13,7 +13,8 @@ import {
   databaseApi,
   type TutorIADataApi,
 } from '../services/databaseApi'
-import { sendPrompt as requestPrompt, uploadPromptFiles, waitForAssistant } from '../services/llmApi'
+import { prepareChatAttachments } from '../services/documentApi'
+import { sendPrompt as requestPrompt, waitForAssistant } from '../services/llmApi'
 
 import type {
   ChatMessage,
@@ -215,14 +216,25 @@ export function AppDataProvider({
             id: placeholderId,
             role: 'assistant',
             createdAt: new Date(now.getTime() + 1000),
-            awaitingResponse: true,
+            awaitingResponse: files.length === 0,
+            processingAttachments: files.length > 0,
             parts: [],
           },
         ],
       }))
 
       try {
-        await uploadPromptFiles(courseId, files)
+        if (files.length > 0) {
+          await prepareChatAttachments(courseId, files)
+          setMessagesByCourse((current) => ({
+            ...current,
+            [courseId]: (current[courseId] ?? []).map((message) => (
+              message.id === placeholderId
+                ? { ...message, processingAttachments: false, awaitingResponse: true }
+                : message
+            )),
+          }))
+        }
         const response = await requestPrompt(courseId, content, conversationByCourse[courseId])
         setConversationByCourse((current) => ({
           ...current,

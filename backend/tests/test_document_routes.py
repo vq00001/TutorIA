@@ -65,7 +65,16 @@ def test_document_upload_replay_listing_and_status(postgres, monkeypatch):
         duplicate = client.post(
             path, files=files, headers=owner_headers | {"Idempotency-Key": "other"}
         )
-    assert duplicate.json()["data"] == [{"documentId": None, "jobId": None, "duplicate": True}]
+    assert duplicate.json()["data"] == [{
+        "documentId": None,
+        "jobId": None,
+        "duplicate": True,
+        "existingDocumentId": accepted["documentId"],
+    }]
+    assert (
+        client.post(path, files=files, headers=owner_headers | {"Idempotency-Key": "other"}).json()
+        == duplicate.json()
+    )
 
     listed = client.get(path, headers=owner_headers).json()
     assert [item["id"] for item in listed["data"]] == [accepted["documentId"]]
