@@ -33,6 +33,7 @@ from .jobs import install_jobs
 from .learning_catalog import install_learning_catalog
 from .learning_plans import install_learning_plans
 from .learning_progress import install_learning_progress
+from .lessons import install_lessons
 from .personal_graph import install_personal_graph
 from .processing import install_processing
 from .purge import install_purge
@@ -76,6 +77,7 @@ def initialize(connection: Connection, *, role_passwords: dict[str, str] | None 
     install_personal_graph(connection)
     install_study_sessions(connection)
     install_conversations(connection)
+    install_lessons(connection)
     install_citations(connection)
     install_audit(connection)
     install_purge(connection)

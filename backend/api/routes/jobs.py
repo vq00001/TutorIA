@@ -8,7 +8,7 @@ from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from ...db.jobs import get_job
+from ...db.jobs import JobKind, get_job
 from .dependencies import AuthenticatedConnection, ErrorResponse, error_response
 
 router = APIRouter(tags=["Jobs"])
@@ -16,7 +16,7 @@ router = APIRouter(tags=["Jobs"])
 
 class JobData(BaseModel):
     id: UUID
-    kind: Literal["ingest_document", "generate_chat", "generate_exam"]
+    kind: JobKind
     targetId: UUID
     state: Literal["queued", "running", "succeeded", "failed"]
     attempts: int

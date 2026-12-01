@@ -10,7 +10,11 @@ from sqlalchemy.engine import Connection, RowMapping
 
 from .generations import generation_runs
 
-JobKind = Literal["ingest_document", "generate_chat", "generate_exam"]
+JobKind = Literal["ingest_document", "generate_chat", "generate_exam", "generate_lesson"]
+_job_kind_check = (
+    "kind IN ('ingest_document', 'generate_chat', 'generate_exam', 'generate_lesson') "
+    "AND jsonb_typeof(payload) = 'object'"
+)
 jobs = sa.Table(
     "jobs",
     generation_runs.metadata,
@@ -42,7 +46,7 @@ jobs = sa.Table(
     ),
     sa.UniqueConstraint("course_id", "requested_by", "kind", "idempotency_key"),
     sa.CheckConstraint(
-        "kind IN ('ingest_document', 'generate_chat', 'generate_exam') AND jsonb_typeof(payload) = 'object'",
+        _job_kind_check,
         name="jobs_kind_payload",
     ),
     sa.CheckConstraint(
@@ -62,6 +66,12 @@ sa.Index(
     jobs.c.target_id,
     unique=True,
     postgresql_where=jobs.c.kind.in_(("generate_chat", "generate_exam")),
+)
+_lesson_target_index = sa.Index(
+    "jobs_lesson_target_idx",
+    jobs.c.target_id,
+    unique=True,
+    postgresql_where=jobs.c.kind == "generate_lesson",
 )
 sa.Index(
     "jobs_ready_idx",
@@ -159,6 +169,21 @@ def recover_jobs(conn: Connection) -> int:
 
 def install_jobs(conn: Connection) -> None:
     jobs.create(conn, checkfirst=True)
+    conn.exec_driver_sql(f"""
+        DO $$
+        BEGIN
+            IF EXISTS (
+                SELECT FROM pg_constraint WHERE conrelid = 'app.jobs'::regclass
+                  AND conname = 'jobs_kind_payload'
+                  AND strpos(pg_get_constraintdef(oid), quote_literal('generate_lesson')) = 0
+            ) THEN
+                ALTER TABLE app.jobs DROP CONSTRAINT jobs_kind_payload;
+                ALTER TABLE app.jobs ADD CONSTRAINT jobs_kind_payload CHECK ({_job_kind_check});
+            END IF;
+        END
+        $$
+    """)
+    _lesson_target_index.create(conn, checkfirst=True)
     conn.exec_driver_sql("ALTER TABLE app.jobs ENABLE ROW LEVEL SECURITY")
     conn.exec_driver_sql("ALTER TABLE app.jobs FORCE ROW LEVEL SECURITY")
     conn.exec_driver_sql("DROP POLICY IF EXISTS own_job_read ON app.jobs")
@@ -194,7 +219,9 @@ def _install_enqueue(conn: Connection) -> None:
             IF NOT FOUND OR NOT app.has_course_role(cid, ARRAY['student', 'coordinator']) THEN
                 RAISE EXCEPTION 'NOT_AUTHORIZED' USING ERRCODE = '42501';
             END IF;
-            IF job_kind IS NULL OR job_kind NOT IN ('ingest_document', 'generate_chat', 'generate_exam')
+            IF job_kind IS NULL OR job_kind NOT IN (
+                'ingest_document', 'generate_chat', 'generate_exam', 'generate_lesson'
+            )
                 OR request_key IS NULL OR char_length(request_key) NOT BETWEEN 1 AND 128
                 OR request_key !~ '[^[:space:]]' OR jsonb_typeof(body) IS DISTINCT FROM 'object'
                 OR attempt_limit IS NULL OR attempt_limit NOT BETWEEN 1 AND 3
@@ -214,7 +241,11 @@ def _install_enqueue(conn: Connection) -> None:
                 ELSE
                     PERFORM FROM app.generation_runs AS g WHERE g.id = target AND g.course_id = cid
                       AND g.user_id = actor AND g.status IN ('queued', 'running')
-                      AND g.kind = CASE WHEN job_kind = 'generate_chat' THEN 'chat' ELSE 'exam' END;
+                      AND g.kind = CASE job_kind
+                          WHEN 'generate_chat' THEN 'chat'
+                          WHEN 'generate_exam' THEN 'exam'
+                          WHEN 'generate_lesson' THEN 'lesson'
+                      END;
                 END IF;
                 IF NOT FOUND THEN
                     RAISE EXCEPTION 'INVALID_JOB_TARGET' USING ERRCODE = '23514';
@@ -405,7 +436,7 @@ def _install_recovery(conn: Connection) -> None:
     conn.exec_driver_sql("DROP TRIGGER IF EXISTS fail_job_generation ON app.jobs")
     conn.exec_driver_sql(
         """CREATE TRIGGER fail_job_generation AFTER UPDATE OF state ON app.jobs FOR EACH ROW
-        WHEN (NEW.kind IN ('generate_chat', 'generate_exam') AND NEW.state = 'failed'
+        WHEN (NEW.kind IN ('generate_chat', 'generate_exam', 'generate_lesson') AND NEW.state = 'failed'
             AND OLD.state IS DISTINCT FROM NEW.state)
         EXECUTE FUNCTION app.fail_job_generation()"""
     )

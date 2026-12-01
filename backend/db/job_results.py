@@ -222,7 +222,7 @@ def _install_job_cleanup(conn: Connection) -> None:
             IF TG_TABLE_NAME = 'generation_runs' THEN
                 IF NEW.status IN ('cancelled', 'invalidated') THEN
                     DELETE FROM app.jobs WHERE target_id = NEW.id AND course_id = NEW.course_id
-                      AND kind IN ('generate_chat', 'generate_exam')
+                      AND kind IN ('generate_chat', 'generate_exam', 'generate_lesson')
                       AND state IN ('queued', 'running');
                 END IF;
             ELSIF TG_TABLE_NAME = 'documents' THEN

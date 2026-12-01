@@ -136,7 +136,7 @@ def _install_api_purge(conn: Connection) -> None:
 
             DELETE FROM app.jobs j
             WHERE (j.kind = 'ingest_document' AND j.target_id = ANY(withdrawn_ids))
-               OR (j.kind IN ('generate_chat', 'generate_exam') AND EXISTS (
+               OR (j.kind IN ('generate_chat', 'generate_exam', 'generate_lesson') AND EXISTS (
                    SELECT FROM app.generation_requests r JOIN app.generation_sources s
                      ON s.request_id = r.id
                    WHERE r.generation_id = j.target_id AND s.document_id = ANY(withdrawn_ids)
