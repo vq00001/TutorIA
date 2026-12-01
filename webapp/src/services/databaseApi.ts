@@ -24,6 +24,39 @@ export interface GraphProposal {
   merges: { fromLabels: string[]; toRef: string; reason: string }[]
 }
 
+export interface StudySession {
+  id: string
+  courseId: string
+  startedAt: string
+  lastHeartbeatAt: string
+  endedAt: string | null
+  activeSeconds: number
+}
+
+export async function listStudySessions(courseId: string): Promise<StudySession[]> {
+  const response = await request<JsonApiResponse<StudySession[]>>(
+    `/courses/${encodeURIComponent(courseId)}/study-sessions?limit=100`,
+    'No se pudo cargar el progreso de estudio.',
+  )
+  return response.data
+}
+
+export async function startStudySession(courseId: string): Promise<StudySession> {
+  const response = await request<JsonApiResponse<StudySession>>(
+    `/courses/${encodeURIComponent(courseId)}/study-sessions`,
+    'No se pudo iniciar la sesión de estudio.', { method: 'POST' },
+  )
+  return response.data
+}
+
+export async function updateStudySession(courseId: string, sessionId: string, action: 'heartbeat' | 'finish'): Promise<StudySession> {
+  const response = await request<JsonApiResponse<StudySession>>(
+    `/courses/${encodeURIComponent(courseId)}/study-sessions/${encodeURIComponent(sessionId)}/${action}`,
+    'No se pudo actualizar la sesión de estudio.', { method: 'POST' },
+  )
+  return response.data
+}
+
 export async function previewCourseGraph(courseId: string, text: string, title: string, targetConcepts: number | null): Promise<GraphProposal> {
   const response = await request<JsonApiResponse<GraphProposal>>(
     `/courses/${encodeURIComponent(courseId)}/knowledge-graph/preview`,

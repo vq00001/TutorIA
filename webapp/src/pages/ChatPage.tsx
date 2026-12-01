@@ -1,10 +1,11 @@
-import { lazy, Suspense, useEffect, useRef } from 'react'
-import { ArrowLeft } from 'lucide-react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { ArrowLeft, CheckCircle2 } from 'lucide-react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 
 import { ChatComposer } from '../components/chat/ChatComposer'
 import { MessageRenderer } from '../components/chat/MessageRenderer'
 import { useAppData } from '../contexts/AppDataContext'
+import { updateStudySession } from '../services/databaseApi'
 
 const KnowledgeGraph = lazy(() =>
   import('../components/graph/KnowledgeGraph').then((module) => ({
@@ -17,6 +18,11 @@ export function ChatPage() {
   const { courseId } = useParams()
   const [searchParams] = useSearchParams()
   const data = useAppData()
+  const lesson = searchParams.get('lesson')
+  const studySessionId = searchParams.get('studySession')
+  const [sessionFinished, setSessionFinished] = useState(false)
+  const [sessionNotice, setSessionNotice] = useState('')
+  const initializedLesson = useRef<string | null>(null)
 
   const course = data.courses.find((item) => item.id === courseId)
 
@@ -50,6 +56,30 @@ export function ChatPage() {
       behavior: 'smooth',
     })
   }, [messages])
+
+  useEffect(() => {
+    if (data.status !== 'ready' || !lesson || !studySessionId || initializedLesson.current === studySessionId || localStorage.getItem(`tutoria-study-intro:${studySessionId}`)) return
+    initializedLesson.current = studySessionId
+    localStorage.setItem(`tutoria-study-intro:${studySessionId}`, 'sent')
+    void data.sendPrompt(courseId ?? '', `Quiero estudiar la clase «${lesson}» de forma estructurada. Empieza explicando el objetivo de aprendizaje, luego presenta una explicación clara por pasos, un ejemplo aplicado y una pregunta breve para comprobar mi comprensión. Después responde mis preguntas manteniendo el foco en esta clase.`, [])
+  }, [courseId, data.sendPrompt, data.status, lesson, studySessionId])
+
+  useEffect(() => {
+    if (!studySessionId || !courseId || sessionFinished) return
+    const timer = window.setInterval(() => {
+      void updateStudySession(courseId, studySessionId, 'heartbeat').catch(() => setSessionNotice('No se pudo guardar el tiempo de estudio.'))
+    }, 60_000)
+    return () => window.clearInterval(timer)
+  }, [courseId, sessionFinished, studySessionId])
+
+  async function finishLesson() {
+    if (!studySessionId || !courseId) return
+    try {
+      await updateStudySession(courseId, studySessionId, 'finish')
+      setSessionFinished(true)
+      setSessionNotice('Clase marcada como completada.')
+    } catch (error) { setSessionNotice(error instanceof Error ? error.message : 'No se pudo finalizar la clase.') }
+  }
 
   // Handle loading and error states.
   if (data.status === 'loading') {
@@ -87,7 +117,7 @@ export function ChatPage() {
           </span>
 
           <div>
-            <h1>{course.name}</h1>
+            <h1>{lesson ? `Clase: ${lesson}` : course.name}</h1>
           </div>
           <div className="chat-session-bar">
             <span className="live-dot" />
@@ -97,6 +127,9 @@ export function ChatPage() {
 
         </div>
       </div>
+
+      {lesson && <section className="lesson-session-banner"><div><span className="eyebrow">CLASE GUIADA</span><p>TutorIA te acompañará con objetivo, explicación, ejemplo y preguntas de repaso.</p></div>{studySessionId && <button type="button" className="secondary-button" disabled={sessionFinished} onClick={() => void finishLesson()}>{sessionFinished ? <CheckCircle2 size={15} /> : null}{sessionFinished ? 'Clase completada' : 'Finalizar clase'}</button>}</section>}
+      {sessionNotice && <p className="lesson-session-notice" role="status">{sessionNotice}</p>}
 
       <div className="chat-layout">
         {/* Main chat panel */}

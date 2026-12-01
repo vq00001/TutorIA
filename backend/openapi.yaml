@@ -584,6 +584,88 @@ paths:
               schema:
                 $ref: '#/components/schemas/CourseProgressResponse'
 
+  /courses/{courseId}/study-sessions:
+    parameters:
+      - $ref: '#/components/parameters/CourseId'
+    get:
+      tags: [Learning]
+      summary: Lista las sesiones de estudio del curso
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        '200':
+          description: Sesiones de estudio, de la más reciente a la más antigua
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StudySessionListResponse' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [Learning]
+      summary: Inicia o recupera la sesión de estudio abierta
+      responses:
+        '200':
+          description: Sesión de estudio activa
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StudySessionResponse' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /courses/{courseId}/study-sessions/{sessionId}:
+    parameters:
+      - $ref: '#/components/parameters/CourseId'
+      - name: sessionId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [Learning]
+      summary: Obtiene una sesión de estudio
+      responses:
+        '200':
+          description: Sesión solicitada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StudySessionResponse' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /courses/{courseId}/study-sessions/{sessionId}/heartbeat:
+    parameters:
+      - $ref: '#/components/parameters/CourseId'
+      - name: sessionId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      tags: [Learning]
+      summary: Actualiza la actividad reciente de una sesión abierta
+      responses:
+        '200':
+          description: Sesión actualizada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StudySessionResponse' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /courses/{courseId}/study-sessions/{sessionId}/finish:
+    parameters:
+      - $ref: '#/components/parameters/CourseId'
+      - name: sessionId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      tags: [Learning]
+      summary: Finaliza una sesión de estudio
+      responses:
+        '200':
+          description: Sesión finalizada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StudySessionResponse' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /courses/{courseId}/knowledge-graph:
     parameters:
       - $ref: '#/components/parameters/CourseId'
@@ -1142,6 +1224,26 @@ components:
       required: [data]
       properties:
         data: { $ref: '#/components/schemas/CourseProgress' }
+    StudySession:
+      type: object
+      required: [id, courseId, startedAt, lastHeartbeatAt, endedAt, activeSeconds]
+      properties:
+        id: { type: string, format: uuid }
+        courseId: { type: string, format: uuid }
+        startedAt: { type: string, format: date-time }
+        lastHeartbeatAt: { type: string, format: date-time }
+        endedAt: { type: string, format: date-time, nullable: true }
+        activeSeconds: { type: integer, minimum: 0 }
+    StudySessionResponse:
+      type: object
+      required: [data]
+      properties:
+        data: { $ref: '#/components/schemas/StudySession' }
+    StudySessionListResponse:
+      type: object
+      required: [data]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/StudySession' } }
     KnowledgeGraphResponse:
       type: object
       required: [data]

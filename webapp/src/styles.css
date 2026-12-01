@@ -2297,3 +2297,58 @@ label select {
 }
 
 .logout-button:hover { background: var(--surface-hover, #f1ece8); }
+
+/* Study roadmap */
+.roadmap-page { max-width: 1200px; margin: 0 auto; padding: 6px 8px 34px; color: var(--text); }
+.roadmap-page .page-breadcrumb { display:flex; align-items:center; gap:9px; margin-bottom:18px; color:var(--text-muted); font-size:12px; }
+.roadmap-page .page-breadcrumb a { display:inline-flex; align-items:center; gap:5px; }
+.roadmap-header { display:flex; justify-content:space-between; align-items:center; gap:20px; padding:22px 24px; border:1px solid var(--border); border-radius:16px; background:linear-gradient(135deg,color-mix(in srgb,var(--mauve) 11%,var(--surface)),var(--surface)); }
+.roadmap-header h1 { margin:5px 0 6px; color:var(--text-strong); font:700 25px Manrope,sans-serif; }
+.roadmap-header p,.roadmap-diagram-heading p { margin:0; color:var(--text-muted); font-size:13px; }
+.roadmap-header > a { display:inline-flex; align-items:center; gap:8px; padding:10px 13px; border:1px solid var(--border); border-radius:10px; background:var(--surface); font-size:12px; font-weight:700; white-space:nowrap; }
+.roadmap-diagram-card,.roadmap-progress-card,.roadmap-history { margin-top:17px; padding:20px; border:1px solid var(--border); border-radius:15px; background:var(--surface); box-shadow:var(--shadow); }
+.roadmap-diagram-heading,.roadmap-section-title { display:flex; justify-content:space-between; align-items:center; gap:15px; }
+.roadmap-diagram-heading h2,.roadmap-section-title h2 { margin:0 0 5px; color:var(--text-strong); font:700 17px Manrope,sans-serif; }
+.roadmap-zoom-controls { display:flex; align-items:center; gap:7px; }
+.roadmap-zoom-controls button { display:grid; width:34px; height:34px; place-items:center; border:1px solid var(--border); border-radius:9px; background:var(--surface); color:var(--text); cursor:pointer; }
+.roadmap-zoom-controls span { min-width:42px; text-align:center; color:var(--text-muted); font-size:11px; }
+.roadmap-viewport { display:flex; min-height:340px; max-height:580px; margin-top:16px; overflow:hidden; align-items:center; justify-content:center; border:1px solid var(--border); border-radius:12px; background:color-mix(in srgb,var(--surface-soft) 52%,var(--surface)); cursor:grab; touch-action:none; }
+.roadmap-viewport.is-dragging { cursor:grabbing; }
+.roadmap-mermaid { min-width:max-content; transform-origin:center; transition:transform .12s ease-out; }
+.roadmap-mermaid svg { max-width:none; overflow:visible; }
+.roadmap-empty { min-height:210px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; color:var(--text-muted); text-align:center; }
+.roadmap-empty strong { color:var(--text-strong); }
+.roadmap-lesson-list { margin-top:19px; }
+.roadmap-lesson-list h3 { margin:0 0 10px; color:var(--text-strong); font-size:14px; }
+.roadmap-lesson-list > div { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; }
+.roadmap-lesson-list button { display:flex; align-items:center; gap:11px; min-width:0; padding:12px; border:1px solid var(--border); border-radius:11px; background:var(--surface); color:var(--text); text-align:left; cursor:pointer; }
+.roadmap-lesson-list button:hover { border-color:var(--mauve); background:color-mix(in srgb,var(--mauve) 5%,var(--surface)); }
+.roadmap-lesson-list button:disabled { opacity:.65; cursor:wait; }
+.roadmap-lesson-list button > span:nth-child(2) { display:grid; min-width:0; gap:3px; flex:1; }
+.roadmap-lesson-list button strong { overflow:hidden; color:var(--text-strong); font-size:12px; text-overflow:ellipsis; white-space:nowrap; }
+.roadmap-lesson-list button small { overflow:hidden; color:var(--text-muted); font-size:11px; text-overflow:ellipsis; white-space:nowrap; }
+.roadmap-lesson-number,.roadmap-history-icon { display:grid; width:29px; height:29px; flex:none; place-items:center; border-radius:9px; background:color-mix(in srgb,var(--mauve) 13%,var(--surface)); color:var(--mauve); font-size:12px; font-weight:700; }
+.roadmap-progress-grid { display:grid; grid-template-columns:1.3fr 1fr; gap:14px; }
+.roadmap-continue-card h2 { margin:8px 0 5px; color:var(--text-strong); font:700 19px Manrope,sans-serif; }
+.roadmap-progress-card p { margin:0 0 15px; color:var(--text-muted); font-size:12px; }
+.roadmap-continue-card .primary-button { display:inline-flex; align-items:center; gap:8px; text-decoration:none; }
+.roadmap-progress-stats { display:flex; gap:38px; margin:15px 0; }
+.roadmap-progress-stats div { display:grid; gap:3px; }
+.roadmap-progress-stats strong { color:var(--text-strong); font:700 24px Manrope,sans-serif; }
+.roadmap-progress-stats span,.roadmap-section-title > span { color:var(--text-muted); font-size:11px; }
+.roadmap-progress-track { height:7px; overflow:hidden; border-radius:8px; background:var(--surface-soft); }
+.roadmap-progress-track i { display:block; height:100%; border-radius:inherit; background:var(--mauve); }
+.roadmap-section-title { margin-bottom:11px; }
+.roadmap-history ol { display:grid; gap:0; margin:0; padding:0; list-style:none; }
+.roadmap-history li { display:flex; align-items:center; gap:12px; padding:12px 0; border-top:1px solid var(--border); }
+.roadmap-history li > div { display:grid; flex:1; gap:4px; }
+.roadmap-history li strong { color:var(--text-strong); font-size:12px; }
+.roadmap-history li small,.roadmap-muted { color:var(--text-muted); font-size:11px; }
+.roadmap-history li > a,.roadmap-complete-label { color:var(--mauve); font-size:11px; font-weight:700; }
+.roadmap-error { color:var(--error,#a33); font-size:12px; }
+.lesson-session-banner { display:flex; align-items:center; justify-content:space-between; gap:16px; margin:0 0 14px; padding:13px 16px; border:1px solid var(--border); border-radius:12px; background:var(--surface); }
+.lesson-session-banner p { margin:4px 0 0; color:var(--text-muted); font-size:12px; }
+.lesson-session-banner .secondary-button { display:inline-flex; align-items:center; gap:6px; white-space:nowrap; }
+.lesson-session-notice { color:var(--text-muted); font-size:11px; }
+@media(max-width:700px) { .roadmap-header { align-items:flex-start; flex-direction:column; padding:18px; } .roadmap-progress-grid { grid-template-columns:1fr; } .roadmap-lesson-list > div { grid-template-columns:1fr; } .roadmap-viewport { min-height:270px; } }
+@media(max-width:440px) { .roadmap-diagram-card,.roadmap-progress-card,.roadmap-history { padding:15px; } .roadmap-diagram-heading { align-items:flex-start; flex-direction:column; } .roadmap-zoom-controls { align-self:flex-end; } .lesson-session-banner { align-items:flex-start; flex-direction:column; } }

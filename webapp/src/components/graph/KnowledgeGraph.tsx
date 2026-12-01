@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import Graph from 'graphology'
 import Sigma from 'sigma'
 import type { GraphologyEdgeExport, GraphologyExport, GraphologyNodeExport } from '../../types'
@@ -8,6 +8,11 @@ const record = (value: unknown): Record<string, unknown> => value && typeof valu
 export function KnowledgeGraph({ data, className = '' }: { data: GraphologyExport; className?: string }) {
   const ref = useRef<HTMLDivElement>(null)
   const [error, setError] = useState('')
+  const labels = useMemo(() => {
+    const nodes = data.nodes.length
+    const edges = data.edges.length
+    return { nodes, edges }
+  }, [data])
   useEffect(() => {
     const container = ref.current
     if (!container) return
@@ -34,5 +39,5 @@ export function KnowledgeGraph({ data, className = '' }: { data: GraphologyExpor
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'No se pudo cargar el grafo.') }
     return () => renderer?.kill()
   }, [data])
-  return <div className={`knowledge-graph ${className}`}><div className="graph-canvas" ref={ref} />{error && <div className="graph-error">No se pudo representar el grafo. {error}</div>}</div>
+  return <div className={`knowledge-graph ${className}`}><div className="graph-legend" aria-label="Leyenda del grafo"><span><i className="graph-legend-node" />Concepto <b>{labels.nodes}</b></span><span><i className="graph-legend-edge" />Relación entre conceptos <b>{labels.edges}</b></span><span className="graph-legend-direction">Las flechas indican relaciones dirigidas</span></div><div className="graph-canvas" ref={ref} />{error && <div className="graph-error">No se pudo representar el grafo. {error}</div>}</div>
 }

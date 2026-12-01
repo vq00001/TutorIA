@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { ArrowLeft } from 'lucide-react'
+import { Link, useParams } from 'react-router-dom'
 
 import { MaterialDropzone } from '../components/materials/MaterialDropzone'
 import { MaterialList } from '../components/materials/MaterialList'
@@ -8,6 +9,7 @@ import { useAppData } from '../contexts/AppDataContext'
 import { compatible_file_formats, isSupportedFile } from '../types'
 
 export function MaterialsPage() {
+  const { courseId } = useParams()
   const {
     status,
     courses,
@@ -17,11 +19,9 @@ export function MaterialsPage() {
     refreshMaterials,
   } = useAppData()
 
-  const [params, setParams] = useSearchParams()
   const [notice, setNotice] = useState('')
 
-  const requested = params.get('courseId')
-  const course = courses.find((item) => item.id === requested) ?? courses[0]
+  const course = courses.find((item) => item.id === courseId)
   const materials = course ? materialsByCourse[course.id] ?? [] : []
 
   useEffect(() => {
@@ -72,35 +72,18 @@ export function MaterialsPage() {
     )
   }
 
+  if (status === 'ready' && !course) {
+    return <div className="load-error">No encontramos ese curso. <Link to="/">Volver a mis cursos</Link></div>
+  }
+
   return (
     <div className="materials-page">
-      <div className="page-breadcrumb">
-        <Link to="/">Inicio</Link> / Mis materiales
-      </div>
+      <div className="page-breadcrumb"><Link to={`/cursos/${course?.id ?? ''}`}><ArrowLeft size={14} /> Volver al curso</Link><span>/</span><span>Materiales</span></div>
 
       <PageHeading
         eyebrow="TU BIBLIOTECA DE ESTUDIO"
-        title="Materiales por curso"
-        description="Cada curso tiene su propia colección de apuntes."
-        action={
-          course && (
-            <label className="course-picker-label">
-              Curso
-              <select
-                value={course.id}
-                onChange={(event) =>
-                  setParams({ courseId: event.target.value })
-                }
-              >
-                {courses.map((item) => (
-                  <option value={item.id} key={item.id}>
-                    {item.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )
-        }
+        title={course ? `Materiales de ${course.name}` : 'Materiales del curso'}
+        description="Consulta y organiza los apuntes de este curso."
       />
 
       <div className="materials-layout">
@@ -161,8 +144,8 @@ export function MaterialsPage() {
             </p>
 
             {course && (
-              <Link to={`/cursos/${course.id}`}>
-                Ir a mi tutor →
+              <Link to={`/cursos/${course.id}/chat`}>
+                Ir al chat →
               </Link>
             )}
           </section>
