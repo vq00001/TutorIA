@@ -153,19 +153,26 @@ services:
     image: ghcr.io/berriai/litellm:main-stable
     command: ["--config", "/app/config.yaml", "--port", "4000"]
     restart: unless-stopped
+
     depends_on:
+      db:
+        condition: service_healthy
       ollama:
         condition: service_healthy
+
     ports:
       - "${LITELLM_PORT:-4000}:4000"
+
     volumes:
       - ./backend/ai_gateway/config.yaml:/app/config.yaml:ro
+
     environment:
       LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:-sk-cambia-esto}
       LITELLM_SALT_KEY: ${LITELLM_SALT_KEY:-sk-cambia-esto-tambien}
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+
+      DATABASE_URL: postgresql://${POSTGRES_USER:-tutoria_migrator}:${POSTGRES_PASSWORD:-tutoria_local_migrator}@db:5432/${POSTGRES_DB:-tutoria}
+      STORE_MODEL_IN_DB: "True"
+
     healthcheck:
       test: [
         "CMD",
@@ -176,6 +183,7 @@ services:
       timeout: 5s
       retries: 3
       start_period: 15s
+
 
   db:
     image: &postgres-image pgvector/pgvector:0.8.7-pg18-bookworm@sha256:c29f30688a9ad961691bdf0ec1650717cc132a5814619d80f80463d6e4c42e47
