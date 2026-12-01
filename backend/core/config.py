@@ -62,7 +62,7 @@ class Config:
         return cls(
             ollama_url=os.getenv("OLLAMA_URL", f"http://localhost:{ollama_port}").rstrip("/"),
             model_embed=os.getenv("MODEL_EMBED", "all-minilm"),
-            model_llm=os.getenv("MODEL_LLM", "chat-principal"),
+            model_llm=os.getenv("MODEL_LLM", "local-llama"),
             child_target_tokens=int(os.getenv("CHILD_TARGET_TOKENS", "160")),
             parent_max_tokens=int(os.getenv("PARENT_MAX_TOKENS", "1200")),
             min_section_tokens=int(os.getenv("MIN_SECTION_TOKENS", "60")),
