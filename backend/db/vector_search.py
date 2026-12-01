@@ -111,3 +111,19 @@ def search_course_chunks(
     )
     statement = select(hits).order_by(hits.c.score.desc(), hits.c.parent_id)
     return list(conn.execute(statement).mappings())
+
+
+def generation_sources_for_hits(hits: list[RowMapping]) -> list[dict]:
+    return [
+        {
+            "document_id": str(hit["document_id"]),
+            "run_id": str(hit["run_id"]),
+            "parent_id": str(hit["parent_id"]),
+            "child_id": str(hit["child_id"]),
+            "embedding_space_id": str(hit["embedding_space_id"]),
+            "start_offset": hit["start_offset"],
+            "end_offset": hit["end_offset"],
+            "score": float(hit["score"]),
+        }
+        for hit in hits
+    ]

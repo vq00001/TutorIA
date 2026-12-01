@@ -1,73 +1,33 @@
-"""Lectura del contexto de una lección con la identidad del solicitante."""
+"""Lectura del nodo y sus prerrequisitos bajo la identidad del solicitante."""
 
 from uuid import UUID
 
-import sqlalchemy as sa
+from sqlalchemy import func, select
 from sqlalchemy.engine import Connection
 
 from backend.core.lesson import LessonContext, LessonNode, NodeOrigin
 
-from .learning_catalog import concept_edges, concepts
-from .personal_graph import personal_nodes, personal_recommendations
+
+def _lesson_context(data: dict) -> LessonContext:
+    def node(row):
+        return LessonNode(UUID(row["id"]), row["origin"], row["label"], row["description"])
+
+    return LessonContext(node(data["node"]), tuple(map(node, data["prerequisites"])))
 
 
 def load_lesson_context(
     conn: Connection, course_id: UUID, node_id: UUID, *, origin: NodeOrigin
 ) -> LessonContext | None:
-    """Lee el nodo y sus prerrequisitos con una conexión de API autenticada."""
-    if origin == "personal":
-        node = conn.execute(
-            sa.select(personal_nodes.c.label, personal_nodes.c.description).where(
-                personal_nodes.c.course_id == course_id,
-                personal_nodes.c.id == node_id,
-                personal_nodes.c.user_id == sa.func.app.course_actor(),
-            )
-        ).one_or_none()
-        if node is None:
-            return None
-        # El grafo personal actual solo admite aristas hacia conceptos del curso.
-        return LessonContext(LessonNode(node_id, origin, node.label, node.description), ())
-    if origin != "course":
+    if origin not in ("course", "personal"):
         raise ValueError("INVALID_LESSON_NODE_ORIGIN")
+    data = conn.scalar(select(func.app.read_lesson_context(course_id, node_id, origin)))
+    return None if data is None else _lesson_context(data)
 
-    node = conn.execute(
-        sa.select(concepts.c.label, concepts.c.description).where(
-            concepts.c.course_id == course_id, concepts.c.id == node_id
-        )
-    ).one_or_none()
-    if node is None:
+
+def load_lesson_job_context(
+    conn: Connection, job_id: UUID, lease_token: UUID
+) -> tuple[LessonContext, str] | None:
+    data = conn.scalar(select(func.app.read_lesson_job_context(job_id, lease_token)))
+    if data is None:
         return None
-
-    recommendations = sa.select(
-        personal_recommendations.c.existing_concept_id,
-        personal_recommendations.c.personal_node_id,
-    ).where(
-        personal_recommendations.c.course_id == course_id,
-        personal_recommendations.c.target_concept_id == node_id,
-        personal_recommendations.c.user_id == sa.func.app.course_actor(),
-    ).cte("lesson_recommendations")
-    catalog_edges = sa.select(concept_edges.c.source_id).where(
-        concept_edges.c.course_id == course_id, concept_edges.c.target_id == node_id
-    )
-    catalog_ids = catalog_edges.union(sa.select(recommendations.c.existing_concept_id))
-    catalog = sa.select(
-        concepts.c.id, concepts.c.label, concepts.c.description, sa.literal("course").label("origin")
-    ).where(concepts.c.course_id == course_id, concepts.c.id.in_(catalog_ids))
-    personal = sa.select(
-        personal_nodes.c.id,
-        personal_nodes.c.label,
-        personal_nodes.c.description,
-        sa.literal("personal").label("origin"),
-    ).where(
-        personal_nodes.c.course_id == course_id,
-        personal_nodes.c.user_id == sa.func.app.course_actor(),
-        personal_nodes.c.id.in_(sa.select(recommendations.c.personal_node_id)),
-    )
-    prerequisites = catalog.union_all(personal).subquery()
-    rows = conn.execute(
-        sa.select(prerequisites).order_by(prerequisites.c.label, prerequisites.c.id)
-    )
-    return LessonContext(
-        LessonNode(node_id, origin, node.label, node.description),
-        tuple(LessonNode(row.id, row.origin, row.label, row.description) for row in rows),
-    )
+    return _lesson_context(data["context"]), data["model_name"]

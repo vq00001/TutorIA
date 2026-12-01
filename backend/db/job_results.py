@@ -10,7 +10,7 @@ _OPERATIONS = (
         "record_job_request",
         "body bytea, sources jsonb",
         "bytea, jsonb",
-        "generate_chat', 'generate_exam",
+        "generate_chat', 'generate_exam', 'generate_lesson",
         "app.record_generation_request(job.target_id, body, sources)",
         False,
     ),
@@ -33,6 +33,14 @@ _OPERATIONS = (
         "text, text, integer, jsonb",
         "generate_exam",
         "app.publish_exam(job.course_id, job.target_id, title, exam_kind, duration, payload)",
+        True,
+    ),
+    (
+        "publish_lesson_job",
+        "rid uuid, material_id uuid, title text, content jsonb",
+        "uuid, uuid, text, jsonb",
+        "generate_lesson",
+        "material_id",
         True,
     ),
     (
@@ -134,7 +142,39 @@ def install_job_results(conn: Connection) -> None:
         signature = f"app.{name}(uuid, uuid, {types})"
         conn.exec_driver_sql(f"REVOKE ALL ON FUNCTION {signature} FROM PUBLIC, tutoria_api")
         conn.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {signature} TO tutoria_worker")
+    _install_lesson_job_read(conn)
     _install_job_cleanup(conn)
+
+
+def _install_lesson_job_read(conn: Connection) -> None:
+    conn.exec_driver_sql("""
+        CREATE OR REPLACE FUNCTION app.read_lesson_job_context(jid uuid, token uuid) RETURNS jsonb
+        LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+        AS $$
+        DECLARE
+            job app.jobs := app.lock_job_result(jid, token, ARRAY['generate_lesson']);
+            actor text := current_setting('app.user_id', true);
+            context jsonb;
+            model text;
+        BEGIN
+            PERFORM set_config('app.user_id', job.requested_by::text, true);
+            SELECT app.read_lesson_context(l.course_id, coalesce(l.concept_id, l.personal_node_id),
+                       CASE WHEN l.concept_id IS NULL THEN 'personal' ELSE 'course' END),
+                   g.model_name
+            INTO context, model
+            FROM app.lesson_requests l JOIN app.generation_runs g ON g.id = l.generation_id
+            WHERE l.generation_id = job.target_id;
+            PERFORM set_config('app.user_id', coalesce(actor, ''), true);
+            IF context IS NULL THEN
+                RETURN NULL;
+            END IF;
+            RETURN jsonb_build_object('context', context, 'model_name', model);
+        END
+        $$
+    """)
+    signature = "app.read_lesson_job_context(uuid, uuid)"
+    conn.exec_driver_sql(f"REVOKE ALL ON FUNCTION {signature} FROM PUBLIC, tutoria_api")
+    conn.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {signature} TO tutoria_worker")
 
 
 def _operation_checks(name: str) -> tuple[str, str]:
@@ -209,6 +249,26 @@ def _operation_checks(name: str) -> tuple[str, str]:
             END IF;
         """,
             "",
+        )
+    if name == "publish_lesson_job":
+        return (
+            """
+            PERFORM FROM app.lesson_requests WHERE generation_id = job.target_id FOR SHARE;
+            IF NOT FOUND THEN
+                RAISE EXCEPTION 'LESSON_NODE_NOT_FOUND' USING ERRCODE = '22023';
+            END IF;
+            IF NOT EXISTS (
+                SELECT FROM app.generation_requests WHERE id = rid AND generation_id = job.target_id
+            ) THEN
+                RAISE EXCEPTION 'INVALID_JOB_REQUEST' USING ERRCODE = '23514';
+            END IF;
+            PERFORM app.store_generated_artifacts(job.course_id, job.target_id,
+                jsonb_build_array(jsonb_build_object('id', material_id, 'kind', 'explanation',
+                    'title', title, 'content', content, 'schema_version', 1)));
+            """,
+            """
+            UPDATE app.generation_runs SET status = 'completed' WHERE id = job.target_id;
+            """,
         )
     return "", ""
 

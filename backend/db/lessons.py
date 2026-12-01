@@ -150,3 +150,53 @@ def install_lessons(conn: Connection) -> None:
     signature = "app.request_lesson(uuid, uuid, text, timestamptz, text, text, text, text)"
     conn.exec_driver_sql(f"REVOKE ALL ON FUNCTION {signature} FROM PUBLIC")
     conn.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {signature} TO tutoria_api")
+    _install_lesson_context(conn)
+
+
+def _install_lesson_context(conn: Connection) -> None:
+    conn.exec_driver_sql("""
+        CREATE OR REPLACE FUNCTION app.read_lesson_context(cid uuid, nid uuid, node_origin text)
+        RETURNS jsonb LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp
+        AS $$
+            WITH personal AS (
+                SELECT id, label, description FROM app.personal_graph_nodes
+                WHERE course_id = cid AND user_id = app.course_actor()
+                  AND app.has_course_role(cid, ARRAY['student'])
+            ),
+            catalog AS (
+                SELECT id, label, description FROM app.concepts
+                WHERE course_id = cid AND app.has_course_role(cid, ARRAY['student', 'coordinator'])
+            ),
+            recommendations AS (
+                SELECT existing_concept_id, personal_node_id
+                FROM app.personal_graph_recommendations
+                WHERE course_id = cid AND target_concept_id = nid
+                  AND user_id = app.course_actor() AND app.has_course_role(cid, ARRAY['student'])
+            ),
+            node AS (
+                SELECT *, 'course' AS origin FROM catalog WHERE node_origin = 'course' AND id = nid
+                UNION ALL
+                SELECT *, 'personal' AS origin FROM personal WHERE node_origin = 'personal' AND id = nid
+            ),
+            prerequisites AS (
+                SELECT *, 'course' AS origin FROM catalog WHERE id IN (
+                    SELECT source_id FROM app.concept_edges WHERE course_id = cid AND target_id = nid
+                    UNION
+                    SELECT existing_concept_id FROM recommendations
+                )
+                UNION ALL
+                SELECT *, 'personal' AS origin FROM personal
+                WHERE id IN (SELECT personal_node_id FROM recommendations)
+            )
+            SELECT jsonb_build_object('node', to_jsonb(node), 'prerequisites', CASE
+                WHEN node_origin = 'course' THEN coalesce((
+                    SELECT jsonb_agg(to_jsonb(p) ORDER BY p.label, p.id) FROM prerequisites p
+                ), '[]'::jsonb)
+                ELSE '[]'::jsonb
+            END)
+            FROM node
+        $$
+    """)
+    signature = "app.read_lesson_context(uuid, uuid, text)"
+    conn.exec_driver_sql(f"REVOKE ALL ON FUNCTION {signature} FROM PUBLIC")
+    conn.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {signature} TO tutoria_api")
