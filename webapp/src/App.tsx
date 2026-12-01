@@ -26,7 +26,7 @@ export default function App() {
     <Route path="/cursos/:courseId/examenes" element={<ExamPage />} />
     <Route path="/cursos/:courseId/examen/:examId" element={<TakeExamPage />} />
     <Route path="/cursos/:courseId/roadmap/" element={<RoadmapPage />} />
-    <Route path="/materiales" element={<MaterialsPage />} />
+    <Route path="/cursos/:courseId/materiales" element={<MaterialsPage />} />
     <Route path="*" element={<Navigate to="/" replace />} />
   </Routes></Suspense></AppShell></AppDataProvider></AuthGate>
 }

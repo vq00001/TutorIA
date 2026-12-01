@@ -286,6 +286,20 @@ label select {
   font-weight: 700;
 }
 
+.selected-course-nav {
+  display: grid;
+  gap: 3px;
+  margin: 16px 0 0;
+  padding: 12px 8px 8px;
+  border-top: 1px solid var(--border);
+}
+.selected-course-heading { display: flex; align-items: center; gap: 8px; padding: 0 7px 8px; color: var(--text-strong); font-size: 11px; font-weight: 700; }
+.selected-course-nav > a, .chat-tree a { display: flex; align-items: center; gap: 9px; min-height: 32px; padding: 0 9px; border-radius: 7px; color: var(--text-muted); font-size: 11px; }
+.selected-course-nav > a.active, .chat-tree a.active { color: var(--mauve); background: color-mix(in srgb, var(--mauve) 10%, transparent); font-weight: 700; }
+.chat-tree { display: flex; align-items: center; gap: 0; margin-left: 13px; border-left: 1px solid var(--border); }
+.chat-tree-branch { padding-left: 9px; color: var(--text-faint); }
+.chat-tree a { font-size: 10px; }
+
 .nav-count {
   margin-left: auto;
   padding: 2px 7px;
@@ -1700,6 +1714,17 @@ label select {
   max-width: 1200px;
   margin: auto;
 }
+.graph-page { padding: 6px 8px 22px; }
+.graph-page .context-heading { padding: 22px 24px; border: 1px solid var(--border); border-radius: 16px; background: linear-gradient(135deg, color-mix(in srgb, var(--mauve) 11%, var(--surface)), var(--surface)); }
+.graph-page .context-heading > a { display: inline-flex; align-items: center; padding: 10px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); font-size: 12px; font-weight: 700; }
+.graph-page > .context-description { margin: 16px 2px; }
+.graph-page-canvas { box-shadow: var(--shadow); }
+.graph-legend { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 24px; padding: 14px 18px; color: var(--text-muted); border-bottom: 1px solid var(--border); font-size: 11px; }
+.graph-legend span { display: inline-flex; align-items: center; gap: 7px; }
+.graph-legend b { color: var(--text-strong); font-size: 10px; }
+.graph-legend-node { width: 11px; height: 11px; border: 2px solid color-mix(in srgb, var(--mauve) 55%, white); border-radius: 50%; background: var(--mauve); }
+.graph-legend-edge { width: 22px; height: 2px; background: var(--text-faint); }
+.graph-legend-direction { margin-left: auto; }
 
 .graph-page > .page-breadcrumb {
   margin-bottom: 18px;

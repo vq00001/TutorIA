@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
-import { Plus } from 'lucide-react'
-import { Link, NavLink } from 'react-router-dom'
+import { BookOpen, FileText, GraduationCap, Map, MessageCircle, Network, Plus } from 'lucide-react'
+import { Link, NavLink, useLocation } from 'react-router-dom'
 
 import { useTheme } from '../../contexts/ThemeContext'
 import { useAppData } from '../../contexts/AppDataContext'
@@ -8,9 +8,13 @@ import { logout } from '../../services/authApi'
 
 export function AppShell({ children }: { children: ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false)
+  const location = useLocation()
 
   const { theme, toggleTheme } = useTheme()
-  const { profile, courses, materialsByCourse } = useAppData()
+  const { profile, courses, messagesByCourse } = useAppData()
+  const MAX_CHAT_HISTORY_ITEMS = 8
+  const routeCourseId = location.pathname.match(/^\/cursos\/([^/]+)/)?.[1]
+  const selectedCourse = courses.find((course) => course.id === routeCourseId) ?? courses[0]
 
   const name = profile?.displayName ?? 'Cargando perfil…'
 
@@ -21,11 +25,6 @@ export function AppShell({ children }: { children: ReactNode }) {
     .slice(0, 2)
     .join('')
     .toUpperCase()
-
-  const materialCount = Object.values(materialsByCourse).reduce(
-    (sum, items) => sum + items.length,
-    0
-  )
 
   const close = () => setMobileOpen(false)
 
@@ -48,17 +47,6 @@ export function AppShell({ children }: { children: ReactNode }) {
             ⌂ <span>Inicio</span>
           </NavLink>
 
-          <NavLink
-            to={courses[0] ? `/cursos/${courses[0].id}` : '/'}
-            onClick={close}
-          >
-            ◉ <span>Mi tutor</span>
-          </NavLink>
-
-          <NavLink to="/materiales" onClick={close}>
-            ▤ <span>Materiales</span>
-            <b className="nav-count">{materialCount}</b>
-          </NavLink>
         </nav>
 
         <div className="side-label courses-label">
@@ -81,6 +69,20 @@ export function AppShell({ children }: { children: ReactNode }) {
             </NavLink>
           ))}
         </nav>
+
+        {selectedCourse && <section className="selected-course-nav" aria-label={`Secciones de ${selectedCourse.name}`}>
+          <div className="selected-course-heading"><i className={`course-dot ${selectedCourse.color}-dot`} /><span>{selectedCourse.name}</span></div>
+          <NavLink to={`/cursos/${selectedCourse.id}`} end onClick={close}><GraduationCap size={15} />Resumen</NavLink>
+          <NavLink to={`/cursos/${selectedCourse.id}/chat`} onClick={close}><MessageCircle size={15} />Chat</NavLink>
+          <NavLink to={`/cursos/${selectedCourse.id}/materiales`} onClick={close}><FileText size={15} />Materiales</NavLink>
+          <NavLink to={`/cursos/${selectedCourse.id}/roadmap`} onClick={close}><Map size={15} />Ruta de estudio</NavLink>
+          <NavLink to={`/cursos/${selectedCourse.id}/grafo`} onClick={close}><Network size={15} />Grafo de conceptos</NavLink>
+          {[...new Set((messagesByCourse[selectedCourse.id] ?? []).map((message) => message.conversationId).filter((id): id is string => Boolean(id)))].slice(-MAX_CHAT_HISTORY_ITEMS).reverse().map((conversationId, index) => {
+            const firstUserMessage = messagesByCourse[selectedCourse.id]?.find((message) => message.conversationId === conversationId && message.role === 'user')
+            const title = firstUserMessage?.parts.find((part) => part.type === 'markdown')?.content.slice(0, 28) || `Conversación ${index + 1}`
+            return <div className="chat-tree" key={conversationId}><span className="chat-tree-branch">└</span><NavLink to={`/cursos/${selectedCourse.id}/chat?conversation=${encodeURIComponent(conversationId)}`} onClick={close}><BookOpen size={13} />{title}</NavLink></div>
+          })}
+        </section>}
 
         <div className="sidebar-spacer" />
 

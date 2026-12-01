@@ -6,7 +6,7 @@ import type { NewCourse } from '../types'
 
 const destinations = [
   { title: 'Conversaciones', description: 'Continúa aprendiendo con tu tutor personal.', label: 'Abrir chats', icon: MessageCircle, href: (id: string) => `/cursos/${id}/chat` },
-  { title: 'Materiales', description: 'Consulta tus apuntes y documentos del curso.', label: 'Ver materiales', icon: FileText, href: (id: string) => `/materiales?courseId=${encodeURIComponent(id)}` },
+  { title: 'Materiales', description: 'Consulta tus apuntes y documentos del curso.', label: 'Ver materiales', icon: FileText, href: (id: string) => `/cursos/${encodeURIComponent(id)}/materiales` },
   { title: 'Exámenes', description: 'Practica y revisa tu progreso con evaluaciones.', label: 'Ir a exámenes', icon: BookOpenCheck, href: (id: string) => `/cursos/${id}/examenes` },
   { title: 'Mapa de conceptos', description: 'Explora cómo se conectan los temas.', label: 'Explorar mapa', icon: Network, href: (id: string) => `/cursos/${id}/grafo` },
 ]

@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useRef } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { ArrowLeft } from 'lucide-react'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 
 import { ChatComposer } from '../components/chat/ChatComposer'
 import { MessageRenderer } from '../components/chat/MessageRenderer'
@@ -14,12 +15,15 @@ const KnowledgeGraph = lazy(() =>
 
 export function ChatPage() {
   const { courseId } = useParams()
+  const [searchParams] = useSearchParams()
   const data = useAppData()
 
   const course = data.courses.find((item) => item.id === courseId)
 
+  const allMessages = course ? (data.messagesByCourse[course.id] ?? []) : []
+  const selectedConversation = searchParams.get('conversation')
   const messages = course
-    ? (data.messagesByCourse[course.id] ?? [])
+    ? (selectedConversation ? allMessages.filter((message) => message.conversationId === selectedConversation) : allMessages)
     : []
 
   const materials = course
@@ -71,7 +75,7 @@ export function ChatPage() {
   return (
     <div className="chat-page">
       <div className="page-breadcrumb">
-        <Link to="/">Inicio</Link> / Responder Consultas
+        <Link to={`/cursos/${course.id}`}><ArrowLeft size={14} /> Volver al curso</Link> / Chat
       </div>
 
       {/* Course heading */}
@@ -145,7 +149,7 @@ export function ChatPage() {
 
           {/* Message composer */}
           <div className="chat-compose-area">
-            <ChatComposer courseId={course.id} />
+            {selectedConversation ? <Link className="secondary-button" to={`/cursos/${course.id}/chat`}>Volver a la conversación actual</Link> : <ChatComposer courseId={course.id} />}
 
             <small className="privacy-note">
               ✦ TutorIA puede cometer errores. Contrasta información importante
@@ -188,7 +192,7 @@ export function ChatPage() {
           <div className="context-subheading">
             <strong>Materiales del curso</strong>
 
-            <Link to={`/materiales?courseId=${course.id}`}>
+            <Link to={`/cursos/${course.id}/materiales`}>
               Ver todos →
             </Link>
           </div>
@@ -208,7 +212,7 @@ export function ChatPage() {
 
           <Link
             className="add-material-link"
-            to={`/materiales?courseId=${course.id}`}
+            to={`/cursos/${course.id}/materiales`}
           >
             ＋ Añadir material
           </Link>

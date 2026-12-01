@@ -132,9 +132,10 @@ function asMaterial(document: ApiDocument): MaterialDto {
   }
 }
 
-function asChatMessage(message: ApiMessage): ChatMessageDto {
+function asChatMessage(message: ApiMessage, conversationId?: string): ChatMessageDto {
   return {
     id: message.id,
+    conversationId,
     role: message.role,
     createdAt: message.createdAt,
     parts: [{ type: 'markdown', content: message.content }],
@@ -229,7 +230,7 @@ export const databaseApi: TutorIADataApi = {
         'No se pudo obtener el historial del curso.',
       )
     ))
-    return { data: histories.flatMap((history) => history.messages.map(asChatMessage)) }
+    return { data: histories.flatMap((history, index) => history.messages.map((message) => asChatMessage(message, response.data[index].id))) }
   },
 
   async getCourseGraph(courseId) {
