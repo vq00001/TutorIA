@@ -9,7 +9,16 @@ import requests
 
 from ..core.config import Config
 
+def _get_headers(config: Config) -> dict[str, str]:
+    headers = {"Content-Type": "application/json"}
+    if config.gateway_api_key:
+        headers["Authorization"] = f"Bearer {config.gateway_api_key}"
+    return headers
 
+
+# ----------------------------------------------------------------------------
+# Funciones para hablar con el modelo
+# ----------------------------------------------------------------------------
 def chat_completion(
     config: Config,
     prompt: str,
@@ -20,13 +29,9 @@ def chat_completion(
     timeout: int = 180,
     response_format: dict[str, str] | None = None,
 ) -> str:
-    headers = {"Content-Type": "application/json"}
-    if config.gateway_api_key:
-        headers["Authorization"] = f"Bearer {config.gateway_api_key}"
-
     response = requests.post(
         f"{config.gateway_url}/v1/chat/completions",
-        headers=headers,
+        headers=_get_headers(config),
         json={
             "model": model or config.model_llm,
             "messages": [{"role": "user", "content": prompt}],
@@ -71,13 +76,9 @@ def generate_answer(config: Config, question: str, documents: list[dict[str, Any
 # TODO: Es necesario registrar el modelo al usuario, con tal de saber que modelo son de que usuario
 def add_model(config: Config, model_internal_name: str, model_external_name: str, api_key: str) -> None:
     """Agrega un modelo a la lista de modelos disponibles en LiteLLM."""
-    headers = {"Content-Type": "application/json"}
-    if config.gateway_api_key:
-        headers["Authorization"] = f"Bearer {config.gateway_api_key}"
-
     response = requests.post(
         f"{config.gateway_url}/model/new",
-        headers=headers,
+        headers=_get_headers(config),
         json={
             "model_name": model_internal_name,
             "litellm_params": {
@@ -93,13 +94,9 @@ def add_model(config: Config, model_internal_name: str, model_external_name: str
 # TODO: Es necesario filtrar esto para solo mostrarle al usuario solo los modelos que el haya agregado
 def info_models(config: Config) -> list[dict[str, Any]]:
     """Obtiene la lista de modelos disponibles en LiteLLM y sus configuraciones."""
-    headers = {"Content-Type": "application/json"}
-    if config.gateway_api_key:
-        headers["Authorization"] = f"Bearer {config.gateway_api_key}"
-
     response = requests.get(
         f"{config.gateway_url}/model/info",
-        headers=headers,
+        headers=_get_headers(config),
         timeout=30,
     )
     response.raise_for_status()
@@ -115,13 +112,9 @@ def info_models(config: Config) -> list[dict[str, Any]]:
 # TODO: Es necesario validar que el modelo a eliminar sea uno que haya sido agregado por el usuario y no un modelo predeterminado del sistema o de otro usuario
 def delete_model(config: Config, model_id: str) -> None:
     """Elimina un modelo de la lista de modelos disponibles en LiteLLM."""
-    headers = {"Content-Type": "application/json"}
-    if config.gateway_api_key:
-        headers["Authorization"] = f"Bearer {config.gateway_api_key}"
-
     response = requests.post(
         f"{config.gateway_url}/model/delete",
-        headers=headers,
+        headers=_get_headers(config),
         json={"id": model_id},
         timeout=30,
     )
