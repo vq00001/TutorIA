@@ -1,7 +1,11 @@
 const assert = require('node:assert/strict')
 const { readFileSync, existsSync, statSync } = require('node:fs')
+const { File: BufferFile } = require('node:buffer')
 const path = require('node:path')
 const crypto = require('node:crypto')
+
+const TestFile = globalThis.File ?? BufferFile
+if (!TestFile) throw new Error('Las pruebas de cursos requieren una implementación File de Node.js.')
 const { test } = require('node:test')
 const { runInNewContext } = require('node:vm')
 const ts = require('typescript')
@@ -16,6 +20,7 @@ const flush = () => new Promise((resolve) => setImmediate(resolve))
 function hooks() {
   const states = []
   const effects = []
+  const cleanups = []
   let stateIndex = 0
   let effectIndex = 0
   return {
@@ -31,8 +36,12 @@ function hooks() {
       const index = effectIndex++
       if (!(index in effects)) {
         effects[index] = true
-        callback()
+        const cleanup = callback()
+        if (typeof cleanup === 'function') cleanups[index] = cleanup
       }
+    },
+    unmount() {
+      for (const cleanup of cleanups.slice().reverse()) cleanup?.()
     },
   }
 }
@@ -134,6 +143,7 @@ async function fixture(outcome = 'ready', options = {}) {
   const pageHooks = hooks()
   const navigations = []
   let activeHooks
+  let contextValue
   const react = {
     createContext(initial) {
       const context = { current: initial }
@@ -169,7 +179,7 @@ async function fixture(outcome = 'ready', options = {}) {
     const module = { exports: {} }
     modules.set(filename, module)
     runInNewContext(compiled.outputText, {
-      module, exports: module.exports, crypto, Date, Error, File, Headers, URLSearchParams,
+      module, exports: module.exports, crypto, Date, Error, File: TestFile, Headers, URLSearchParams,
       setTimeout, clearTimeout, setInterval, clearInterval,
       fetch: () => assert.fail('El test intentó realizar HTTP sin simular'),
       require(specifier) {
@@ -179,12 +189,13 @@ async function fixture(outcome = 'ready', options = {}) {
         const resolved = [base, base + '.ts', base + '.tsx', path.join(base, 'index.ts')]
           .find((candidate) => existsSync(candidate) && statSync(candidate).isFile())
         assert.ok(resolved, 'Módulo local no encontrado: ' + specifier)
-        if (resolved.endsWith('/services/authApi.ts')) {
+        const portablePath = resolved.replaceAll('\\', '/')
+        if (portablePath.endsWith('/services/authApi.ts')) {
           return { authorizedFetch: options.fetch ?? (() => assert.fail('HTTP no simulado')) }
         }
-        if (resolved.endsWith('/components/materials/MaterialDropzone.tsx')) return { MaterialDropzone }
-        if (resolved.endsWith('/components/materials/MaterialList.tsx')) return { MaterialList }
-        if (resolved.endsWith('/components/ui/PageHeading.tsx')) return { PageHeading: () => null }
+        if (portablePath.endsWith('/components/materials/MaterialDropzone.tsx')) return { MaterialDropzone }
+        if (portablePath.endsWith('/components/materials/MaterialList.tsx')) return { MaterialList }
+        if (portablePath.endsWith('/components/ui/PageHeading.tsx')) return { PageHeading: () => null }
         return loadModule(resolved)
       },
     }, { filename })
@@ -198,6 +209,7 @@ async function fixture(outcome = 'ready', options = {}) {
     providerHooks.begin()
     const provider = AppDataProvider({ api: server.api, children: null })
     provider.type(provider.props)
+    contextValue = provider.props.value
     activeHooks = pageHooks
     pageHooks.begin()
     return CreateCoursePage()
@@ -209,13 +221,15 @@ async function fixture(outcome = 'ready', options = {}) {
 
   return {
     server, navigations,
+    startCourse(input, files = []) { return contextValue.addCourse(input, files) },
+    unmount() { activeHooks = pageHooks; pageHooks.unmount() },
     databaseApi: loadModule(path.join(sourceRoot, 'services/databaseApi.ts')).databaseApi,
     setName(name) {
       find(render(), (node) => node.type === 'input' && node.props.required)
         .props.onChange({ target: { value: name } })
     },
     selectFiles(files) {
-      find(render(), (node) => node.type === MaterialDropzone).props.onFiles(files)
+      find(render(), (node) => node.type?.name === 'MaterialDropzone').props.onFiles(files)
     },
     submit() {
       return find(render(), (node) => node.type === 'form').props.onSubmit({ preventDefault() {} })
@@ -223,14 +237,14 @@ async function fixture(outcome = 'ready', options = {}) {
     view() {
       const tree = render()
       const state = useAppData()
-      const notice = find(tree, (node) => node.props.role === 'status')
+      const notice = find(tree, (node) => ['status', 'alert'].includes(node.props.role))
       const button = find(tree, (node) => node.type === 'button' && node.props.type === 'submit')
       return { courses: state.courses, notice: notice?.props.children ?? '', busy: button.props.disabled }
     },
   }
 }
 
-const file = (name = 'guia.txt') => new File(['Texto sintético de prueba.'], name, { type: 'text/plain' })
+const file = (name = 'guia.txt') => new TestFile(['Texto sintético de prueba.'], name, { type: 'text/plain' })
 
 function assertNoNewCourse(flow) {
   // Verifica tanto el estado confirmado por la API simulada como el contexto.
@@ -324,6 +338,40 @@ test('espera a que termine el procesamiento antes de navegar', { timeout: 5000 }
     flow.server.completeProcessing('ready')
     await submission
   }
+})
+
+test('permite iniciar otra creación mientras sigue el procesamiento de materiales', { timeout: 5000 }, async () => {
+  const flow = await fixture('queued')
+  const first = flow.startCourse({ name: 'Curso uno', description: '', objectives: '' }, [file('uno.txt')])
+  await flush()
+  const second = flow.startCourse({ name: 'Curso dos', description: '', objectives: '' }, [file('dos.txt')])
+  await flush()
+
+  assert.equal(flow.server.calls.filter((operation) => operation === 'createCourse').length, 2)
+  assert.deepEqual(Array.from(flow.view().courses, (course) => course.id), [EXISTING_COURSE])
+
+  flow.server.completeProcessing('ready')
+  const [firstCourse, secondCourse] = await Promise.all([first, second])
+  assert.notEqual(firstCourse.id, secondCourse.id)
+  assert.deepEqual(
+    new Set(flow.server.courses.keys()),
+    new Set([EXISTING_COURSE, firstCourse.id, secondCourse.id]),
+  )
+})
+
+test('salir del formulario durante el procesamiento no redirige al terminar', { timeout: 5000 }, async () => {
+  const flow = await fixture('queued')
+  flow.setName('Curso en segundo plano')
+  flow.selectFiles([file()])
+  const submission = flow.submit()
+  await flush()
+
+  flow.unmount()
+  flow.server.completeProcessing('ready')
+  await submission
+
+  assert.deepEqual(flow.navigations, [])
+  assert.ok(flow.server.courses.has(NEW_COURSE))
 })
 
 test('un fallo posterior a la aceptación de la carga no deja el curso nuevo', { timeout: 5000 }, async () => {

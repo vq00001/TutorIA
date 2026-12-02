@@ -112,9 +112,23 @@ export function AppDataProvider({
   const [loadError, setLoadError] = useState<string | null>(null)
   const [conversationByCourse, setConversationByCourse] = useState<Record<string, string>>({})
 
-  const courseCreation = useRef<{ busy: boolean; pendingCleanup: string | null }>({
-    busy: false, pendingCleanup: null,
+  const courseCleanup = useRef({
+    pendingCleanup: new Set<string>(),
+    cleanupInFlight: new Map<string, Promise<void>>(),
   })
+
+  const cleanupCourse = useCallback((courseId: string) => {
+    const creation = courseCleanup.current
+    const inFlight = creation.cleanupInFlight.get(courseId)
+    if (inFlight) return inFlight
+
+    const cleanup = Promise.resolve()
+      .then(() => api.deleteCourse(courseId))
+      .then(() => { creation.pendingCleanup.delete(courseId) })
+      .finally(() => { creation.cleanupInFlight.delete(courseId) })
+    creation.cleanupInFlight.set(courseId, cleanup)
+    return cleanup
+  }, [api])
 
   // Initial data loading
 
@@ -324,21 +338,19 @@ export function AppDataProvider({
 
   // Course creation
   const addCourse = useCallback(async (input: NewCourse, files: File[] = []) => {
-    const creation = courseCreation.current
-    if (creation.busy) throw new Error('Ya se está creando un curso. Espera a que termine.')
-    creation.busy = true
+    const creation = courseCleanup.current
     let createdCourse: Course | null = null
     try {
-      // Completa una compensación pendiente antes de permitir otra creación.
-      if (creation.pendingCleanup) {
-        await api.deleteCourse(creation.pendingCleanup)
-        creation.pendingCleanup = null
+      // Resuelve compensaciones fallidas sin bloquear otras ingestas activas.
+      for (const pendingId of [...creation.pendingCleanup]) {
+        await cleanupCourse(pendingId)
       }
+
       const course = (await api.createCourse(input)).data
       createdCourse = course
       const materials = await prepareCourseMaterials(api, course.id, files)
 
-      // Publica el curso en la interfaz cuando sus materiales ya están listos.
+      // Publica el curso solo cuando todos sus materiales están listos.
       setMaterialsByCourse((current) => ({ ...current, [course.id]: materials.map(adaptMaterial) }))
       setMessagesByCourse((current) => ({ ...current, [course.id]: [] }))
       setGraphsByCourse((current) => ({ ...current, [course.id]: { nodes: [], edges: [] } }))
@@ -346,10 +358,9 @@ export function AppDataProvider({
       return course
     } catch (error) {
       if (createdCourse) {
-        creation.pendingCleanup = createdCourse.id
+        creation.pendingCleanup.add(createdCourse.id)
         try {
-          await api.deleteCourse(createdCourse.id)
-          creation.pendingCleanup = null
+          await cleanupCourse(createdCourse.id)
         } catch {
           const reason = error instanceof Error ? error.message : 'No se pudo preparar el curso.'
           throw new Error(
@@ -358,10 +369,8 @@ export function AppDataProvider({
         }
       }
       throw error
-    } finally {
-      creation.busy = false
     }
-  }, [api])
+  }, [api, cleanupCourse])
 
   // Context value
 

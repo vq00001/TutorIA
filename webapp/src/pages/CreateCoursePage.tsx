@@ -1,4 +1,4 @@
-import { useState, type SubmitEvent } from 'react'
+import { useEffect, useRef, useState, type SubmitEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { PageHeading } from '../components/ui/PageHeading'
 import { useAppData } from '../contexts/AppDataContext'
@@ -31,6 +31,13 @@ export function CreateCoursePage() {
 
   const [notice, setNotice] = useState('')
   const [loading, setLoading] = useState(false)
+  const mounted = useRef(false)
+  const submitting = useRef(false)
+
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
 
   // Add selected files to temporary state.
   function handleFiles(files: File[]) {
@@ -66,11 +73,13 @@ export function CreateCoursePage() {
   async function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
 
+    if (submitting.current) return
     if (!name.trim()) {
       setNotice('Completa todos los campos obligatorios.')
       return
     }
 
+    submitting.current = true
     try {
       setLoading(true)
       setNotice('')
@@ -81,11 +90,14 @@ export function CreateCoursePage() {
         objectives: objectives.trim(),
       }, holdedMaterials.map((material) => material.file))
 
-      navigate(`/cursos/${course.id}`)
+      if (mounted.current) navigate(`/cursos/${course.id}`)
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : 'No se pudo crear el curso. Inténtalo nuevamente.')
+      if (mounted.current) {
+        setNotice(error instanceof Error ? error.message : 'No se pudo crear el curso. Inténtalo nuevamente.')
+      }
     } finally {
-      setLoading(false)
+      submitting.current = false
+      if (mounted.current) setLoading(false)
     }
   }
 
@@ -152,15 +164,21 @@ export function CreateCoursePage() {
               </div>
             </section>
 
-            {notice && (
+            {loading && (
               <p className="upload-notice" role="status">
+                Estamos procesando los materiales. Puedes volver a tus cursos y seguir usando TutorIA; el curso aparecerá cuando estén listos.
+              </p>
+            )}
+
+            {notice && (
+              <p className="upload-notice" role="alert">
                 {notice}
               </p>
             )}
 
             <div className="course-form-actions">
               <Link className="course-cancel" to="/">
-                Cancelar
+                {loading ? 'Volver a mis cursos' : 'Cancelar'}
               </Link>
 
               <button type="submit" disabled={loading}>
