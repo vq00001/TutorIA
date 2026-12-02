@@ -1,10 +1,11 @@
 """Previsualización del grafo a partir de textos enviados por coordinación."""
 
 from time import monotonic
+from typing import Annotated
 from uuid import UUID
 
 import requests
-from fastapi import APIRouter
+from fastapi import APIRouter, File, Form, UploadFile
 from pydantic import BaseModel, Field, model_validator
 
 from ...core.config import Config
@@ -16,6 +17,7 @@ from .dependencies import BearerToken, ErrorResponse, InvalidSession, error_resp
 
 router = APIRouter(prefix="/courses/{courseId}", tags=["Learning"])
 _MAX_TEXT_CHARS = 200_000
+_MAX_PDF_BYTES = 20 * 1024 * 1024
 _PREVIEW_TIMEOUT_SECONDS = 600
 
 
@@ -43,12 +45,71 @@ class PreviewResponse(BaseModel):
     responses={code: {"model": ErrorResponse} for code in (401, 403, 404, 422, 502, 503, 504)},
 )
 def graph_preview(courseId: UUID, payload: PreviewRequest, token: BearerToken):
+    denied = _authorize_preview(courseId, token)
+    if denied is not None:
+        return denied
+    return _generate_preview(
+        payload.sources,
+        target_concepts=payload.targetConcepts,
+        include_prerequisites=payload.includePrerequisites,
+    )
+
+
+@router.post(
+    "/knowledge-graph/preview-pdf",
+    response_model=PreviewResponse,
+    responses={
+        code: {"model": ErrorResponse} for code in (401, 403, 404, 413, 415, 422, 502, 503, 504)
+    },
+)
+def graph_preview_pdf(
+    courseId: UUID,
+    token: BearerToken,
+    file: Annotated[UploadFile, File()],
+    targetConcepts: Annotated[int | None, Form(ge=1)] = None,
+):
+    denied = _authorize_preview(courseId, token)
+    if denied is not None:
+        return denied
+
+    filename = file.filename or ""
+    mime = (file.content_type or "").split(";", 1)[0].strip().lower()
+    if not filename.lower().endswith(".pdf") or mime not in {
+        "application/pdf",
+        "application/octet-stream",
+    }:
+        return error_response(415, "UNSUPPORTED_GRAPH_SOURCE", "Usa un archivo PDF.")
+    if len(filename) > 255:
+        return error_response(422, "INVALID_FILENAME", "El nombre del archivo es demasiado largo.")
+    data = file.file.read(_MAX_PDF_BYTES + 1)
+    if not data:
+        return error_response(422, "EMPTY_DOCUMENT", "El archivo está vacío.")
+    if len(data) > _MAX_PDF_BYTES:
+        return error_response(413, "GRAPH_PDF_TOO_LARGE", "El PDF no puede superar 20 MiB.")
+
+    from ...utilities.pdf_to_md.pdf_to_md import NotConvertible, pdf_bytes_to_markdown
+
+    try:
+        text = pdf_bytes_to_markdown(data)
+    except NotConvertible as exc:
+        return error_response(422, "INVALID_GRAPH_SOURCE", str(exc))
+    if len(text) > _MAX_TEXT_CHARS:
+        return error_response(
+            422,
+            "GRAPH_PREVIEW_TEXT_TOO_LARGE",
+            "El texto convertido supera los 200 000 caracteres.",
+        )
+    source = TextSource(source_id="uploaded-pdf", title=filename, text=text)
+    return _generate_preview([source], target_concepts=targetConcepts, include_prerequisites=True)
+
+
+def _authorize_preview(course_id: UUID, token: str):
     with transaction() as connection:
         user_id = get_session_user(connection, token)
         if user_id is None:
             raise InvalidSession
         set_user_context(connection, user_id)
-        course = get_member_course(connection, courseId)
+        course = get_member_course(connection, course_id)
         if course is None:
             return error_response(404, "COURSE_NOT_FOUND", "Clase no encontrada.")
         if course.my_role != "coordinator" or course.status != "active":
@@ -56,13 +117,18 @@ def graph_preview(courseId: UUID, payload: PreviewRequest, token: BearerToken):
                 403, "GRAPH_PREVIEW_FORBIDDEN", "La clase no admite esta operación."
             )
 
+
+def _generate_preview(
+    sources: list[TextSource], *, target_concepts: int | None, include_prerequisites: bool
+):
+
     deadline = monotonic() + _PREVIEW_TIMEOUT_SECONDS
     try:
         result = generate_graph_preview(
-            payload.sources,
+            sources,
             Config.from_env(),
-            target_concepts=payload.targetConcepts,
-            include_prerequisites=payload.includePrerequisites,
+            target_concepts=target_concepts,
+            include_prerequisites=include_prerequisites,
             remaining=lambda: max(0.001, deadline - monotonic()),
         )
     except requests.exceptions.Timeout:

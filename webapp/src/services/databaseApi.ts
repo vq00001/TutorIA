@@ -5,11 +5,13 @@ import type {
   GraphologyExport,
   JsonApiResponse,
   MaterialDto,
+  MessageDto,
   NewCourse,
   StudentProfile,
 } from '../types'
 import { authorizedFetch } from './authApi'
 import { responseError } from './utils'
+import { iterateConversationMessagePages } from './conversationApi'
 
 const API_BASE_URL = '/api/v1'
 
@@ -36,6 +38,22 @@ export async function previewCourseGraph(courseId: string, text: string, title: 
   return response.data
 }
 
+export async function previewCourseGraphPdf(
+  courseId: string,
+  file: File,
+  targetConcepts: number | null,
+): Promise<GraphProposal> {
+  const form = new FormData()
+  form.append('file', file)
+  if (targetConcepts !== null) form.append('targetConcepts', String(targetConcepts))
+  const response = await request<JsonApiResponse<GraphProposal>>(
+    `/courses/${encodeURIComponent(courseId)}/knowledge-graph/preview-pdf`,
+    'No se pudo generar la propuesta del grafo.',
+    { method: 'POST', body: form },
+  )
+  return response.data
+}
+
 export async function applyCourseGraph(courseId: string, proposal: GraphProposal): Promise<void> {
   await request(
     `/courses/${encodeURIComponent(courseId)}/knowledge-graph/apply`,
@@ -50,6 +68,7 @@ export interface TutorIADataApi {
   getDashboardSummary(): Promise<JsonApiResponse<DashboardSummary>>
   getCourses(): Promise<JsonApiResponse<Course[]>>
   createCourse(course: NewCourse): Promise<JsonApiResponse<Course>>
+  deleteCourse(courseId: string): Promise<void>
   getCourseMaterials(courseId: string): Promise<JsonApiResponse<MaterialDto[]>>
   getCourseMessages(courseId: string): Promise<JsonApiResponse<ChatMessageDto[]>>
   getCourseGraph(courseId: string): Promise<JsonApiResponse<GraphologyExport>>
@@ -77,16 +96,12 @@ interface DocumentPage {
   nextCursor: { afterCreatedAt: string; afterId: string } | null
 }
 
-interface ApiMessage {
-  id: string
-  role: 'user' | 'assistant'
-  content: string
-  createdAt: string
-  inReplyTo?: string | null
-  sourceDocuments?: import('../types').SourceDocumentDto[]
-}
-
 interface ApiConversation { id: string }
+
+interface ConversationPage {
+  data: ApiConversation[]
+  nextCursor: { beforeUpdatedAt: string; beforeId: string } | null
+}
 
 interface ApiDashboardSummary {
   studyHours: number
@@ -130,7 +145,7 @@ function asMaterial(document: ApiDocument): MaterialDto {
   }
 }
 
-function asChatMessage(message: ApiMessage): ChatMessageDto {
+function asChatMessage(message: MessageDto): ChatMessageDto {
   return {
     id: message.id,
     role: message.role,
@@ -180,6 +195,21 @@ export const databaseApi: TutorIADataApi = {
     return { data: courseDto(response.data) }
   },
 
+  async deleteCourse(courseId) {
+    const response = await authorizedFetch(
+      `${API_BASE_URL}/courses/${encodeURIComponent(courseId)}`,
+      { method: 'DELETE' },
+    )
+    // Permite reintentar cuando un borrado anterior ya retiró el curso.
+    if (response.status === 404) return
+    if (!response.ok) {
+      throw new Error(await responseError(response, 'No se pudo retirar el curso.'))
+    }
+    const result = await response.json() as JsonApiResponse<{ status: string }>
+    if (result?.data?.status !== 'deletion_pending') {
+      throw new Error('El servidor no confirmó el retiro del curso.')
+    }
+  },
   async getCourseMaterials(courseId) {
     const documents: ApiDocument[] = []
     let cursor: DocumentPage['nextCursor'] = null
@@ -200,16 +230,30 @@ export const databaseApi: TutorIADataApi = {
   },
 
   async getCourseMessages(courseId) {
-    const response = await request<JsonApiResponse<ApiConversation[]>>(
-      `/courses/${encodeURIComponent(courseId)}/conversations`, 'No se pudieron obtener las conversaciones.',
-    )
-    const histories = await Promise.all(response.data.map((conversation) =>
-      request<{ messages: ApiMessage[] }>(
-        `/courses/${encodeURIComponent(courseId)}/conversations/${encodeURIComponent(conversation.id)}`,
-        'No se pudo obtener el historial del curso.',
+    const conversations: ApiConversation[] = []
+    let cursor: ConversationPage['nextCursor'] = null
+    do {
+      const query = new URLSearchParams({ limit: '100' })
+      if (cursor) {
+        query.set('beforeUpdatedAt', cursor.beforeUpdatedAt)
+        query.set('beforeId', cursor.beforeId)
+      }
+      const page: ConversationPage = await request<ConversationPage>(
+        `/courses/${encodeURIComponent(courseId)}/conversations?${query}`,
+        'No se pudieron obtener las conversaciones.',
       )
-    ))
-    return { data: histories.flatMap((history) => history.messages.map(asChatMessage)) }
+      conversations.push(...page.data)
+      cursor = page.nextCursor
+    } while (cursor)
+
+    const histories = await Promise.all(conversations.map(async (conversation) => {
+      const messages: MessageDto[] = []
+      for await (const page of iterateConversationMessagePages(courseId, conversation.id)) {
+        messages.push(...page)
+      }
+      return messages
+    }))
+    return { data: histories.flatMap((history) => history.map(asChatMessage)) }
   },
 
   async getCourseGraph(courseId) {
