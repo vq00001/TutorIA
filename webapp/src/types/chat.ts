@@ -39,6 +39,7 @@ export type MessagePart =
 
 export interface ChatMessage {
   id: string
+  conversationId?: string
   role: 'user' | 'assistant'
   parts: MessagePart[]
   createdAt: Date
