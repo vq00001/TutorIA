@@ -2,7 +2,7 @@ from typing import Any
 
 import requests
 
-from ...core.config import Config
+from backend.core.config import Config
 
 
 class ClientLiteLLM:
