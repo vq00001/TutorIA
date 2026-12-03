@@ -5,10 +5,12 @@ import pytest
 from sqlalchemy import func, insert, select, update
 from sqlalchemy.exc import ProgrammingError
 
+from backend.storage.file_storage import read_file
 from db.audit import audit_events, record_audit_event
 from db.connection import require_restore_ready
 from db.courses import courses, create_course, memberships
-from db.documents import delete_document, documents, download_document, file_contents
+from db.document_storage import cleanup_files
+from db.documents import delete_document, document_versions, documents, download_document
 from db.generations import generation_runs
 from db.jobs import jobs
 from db.maintenance import scheduler_tick
@@ -57,12 +59,10 @@ def test_document_withdrawal_and_scheduler_wait_for_external_receipt(postgres):
     assert download_document(postgres, course, document) is None
     assert not delete_document(postgres, course, document)
     postgres.exec_driver_sql("RESET ROLE")
-    assert (
-        postgres.scalar(
-            select(file_contents.c.document_id).where(file_contents.c.document_id == document)
-        )
-        == document
+    key = postgres.scalar(
+        select(document_versions.c.storage_key).where(document_versions.c.document_id == document)
     )
+    assert read_file(key)
     assert purge_pending(postgres) == 0
 
     assert acknowledge_receipt(postgres, rid)
@@ -71,6 +71,10 @@ def test_document_withdrawal_and_scheduler_wait_for_external_receipt(postgres):
         raise RuntimeError("retry")
     assert postgres.scalar(select(documents.c.id).where(documents.c.id == document)) == document
     assert scheduler_tick(postgres).purged_requests == 1
+    assert read_file(key)
+    assert cleanup_files(postgres) == 2
+    with pytest.raises(FileNotFoundError):
+        read_file(key)
     assert postgres.scalar(select(documents.c.id).where(documents.c.id == document)) is None
     assert (
         postgres.scalar(

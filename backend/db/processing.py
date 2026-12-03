@@ -78,6 +78,7 @@ processing_runs = sa.Table(
     sa.Column("finished_at", sa.DateTime(timezone=True)),
     sa.Column("error_code", sa.String(80)),
     sa.Column("ingestion_job_id", sa.Uuid),
+    sa.Column("markdown_key", sa.Text),
     sa.ForeignKeyConstraint(
         ["course_id", "document_id", "version_id"],
         [
@@ -300,11 +301,11 @@ def start_processing(
 
 
 def get_processing_source(conn: Connection, run_id: UUID) -> RowMapping | None:
-    """Lee el original y la identidad del modelo para una ejecución en curso."""
+    """Lee la referencia al original y la identidad del modelo de procesamiento."""
     source = sa.func.app.document_processing_source(run_id).table_valued(
         "original_name",
         "mime_type",
-        "bytes",
+        "storage_key",
         "provider",
         "model_name",
         "model_revision",
@@ -371,6 +372,9 @@ def install_processing(conn: Connection) -> None:
 
     conn.exec_driver_sql(
         "ALTER TABLE app.processing_runs ADD COLUMN IF NOT EXISTS ingestion_job_id uuid"
+    )
+    conn.exec_driver_sql(
+        "ALTER TABLE app.processing_runs ADD COLUMN IF NOT EXISTS markdown_key text"
     )
     _install_processing_validation(conn)
     _install_processing_operations(conn)
@@ -493,10 +497,9 @@ def _install_processing_operations(conn: Connection) -> None:
             END IF;
             SELECT id INTO original_version
             FROM app.document_versions
-            WHERE course_id = cid AND document_id = did AND version_no = 1 AND status <> 'purged';
-            IF NOT FOUND OR NOT EXISTS (
-                SELECT FROM app.file_contents WHERE version_id = original_version
-            ) THEN
+            WHERE course_id = cid AND document_id = did AND version_no = 1
+              AND status <> 'purged' AND storage_key IS NOT NULL;
+            IF NOT FOUND THEN
                 RETURN NULL;
             END IF;
 
@@ -521,24 +524,24 @@ def _install_processing_operations(conn: Connection) -> None:
         END
         $$"""
     )
+    conn.exec_driver_sql("DROP FUNCTION IF EXISTS app.document_processing_source(uuid)")
     conn.exec_driver_sql(
         """CREATE OR REPLACE FUNCTION app.document_processing_source(rid uuid)
         RETURNS TABLE (
-            original_name varchar, mime_type varchar, bytes bytea, provider text,
+            original_name varchar, mime_type varchar, storage_key text, provider text,
             model_name text, model_revision text, dimension integer, document_prefix text
         )
         LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
         AS $$
-            SELECT v.original_name, v.mime_type, f.bytes, e.provider, e.model_name,
+            SELECT v.original_name, v.mime_type, v.storage_key, e.provider, e.model_name,
                    e.model_revision, e.dimension, e.document_prefix
             FROM app.processing_runs AS r
             JOIN app.documents AS d ON d.course_id = r.course_id AND d.id = r.document_id
             JOIN app.document_versions AS v ON v.id = r.version_id
-            JOIN app.file_contents AS f ON f.version_id = v.id
             JOIN app.embedding_spaces AS e ON e.id = r.embedding_space_id
             JOIN app.courses AS c ON c.id = r.course_id
             WHERE r.id = rid AND r.state = 'running' AND d.status = 'active'
-              AND c.status = 'active' AND v.status <> 'purged'
+              AND c.status = 'active' AND v.status <> 'purged' AND v.storage_key IS NOT NULL
               AND app.has_course_role(r.course_id, ARRAY['student', 'coordinator'])
         $$"""
     )

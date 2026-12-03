@@ -5,6 +5,7 @@ import pytest
 from sqlalchemy import Text, cast, func, insert, select
 from sqlalchemy.exc import IntegrityError, ProgrammingError
 
+from backend.storage.file_storage import read_file
 from db.connection import set_user_context
 from db.courses import courses, create_course
 from db.documents import (
@@ -109,7 +110,7 @@ def test_worker_publishes_exact_unicode_offsets_and_pgvector(postgres, processin
     assert get_processing_course_name(postgres, run) == "Procesamiento"
     assert _start(postgres, processing_context) is None
     source = get_processing_source(postgres, run)
-    assert source["bytes"] == SOURCE.encode()
+    assert read_file(source.storage_key) == SOURCE.encode()
     assert source["dimension"] == 2
     assert source["document_prefix"] == "passage: "
 

@@ -1,5 +1,6 @@
 """Prepara PostgreSQL para TutorIA."""
 
+import argparse
 import os
 
 from psycopg import sql
@@ -14,6 +15,12 @@ from .connection import compose_database_url
 from .conversations import install_conversations
 from .courses import install_courses
 from .dev_account import seed_dev_account
+from .document_storage import (
+    install_storage_cleanup,
+    lock_file_writes,
+    migrate_originals,
+    retire_legacy_originals,
+)
 from .documents import install_documents
 from .exam_attempts import install_exam_attempts
 from .exams import install_exams
@@ -26,6 +33,7 @@ from .jobs import install_jobs
 from .learning_catalog import install_learning_catalog
 from .learning_plans import install_learning_plans
 from .learning_progress import install_learning_progress
+from .lessons import install_lessons
 from .personal_graph import install_personal_graph
 from .processing import install_processing
 from .purge import install_purge
@@ -45,6 +53,7 @@ def initialize(connection: Connection, *, role_passwords: dict[str, str] | None 
         ensure_roles(connection, role_passwords)
     connection.exec_driver_sql("CREATE EXTENSION IF NOT EXISTS vector")
     connection.execute(CreateSchema("app", if_not_exists=True))
+    lock_file_writes(connection)
     connection.exec_driver_sql("REVOKE ALL ON SCHEMA app FROM PUBLIC")
     connection.exec_driver_sql("GRANT USAGE ON SCHEMA app TO tutoria_api, tutoria_worker")
     install_users(connection)
@@ -68,12 +77,15 @@ def initialize(connection: Connection, *, role_passwords: dict[str, str] | None 
     install_personal_graph(connection)
     install_study_sessions(connection)
     install_conversations(connection)
+    install_lessons(connection)
     install_citations(connection)
     install_audit(connection)
     install_purge(connection)
     install_retention(connection)
     install_restore(connection)
     install_job_results(connection)
+    install_storage_cleanup(connection)
+    migrate_originals(connection)
 
 
 def ensure_roles(connection: Connection, passwords: dict[str, str]) -> None:
@@ -90,6 +102,9 @@ def ensure_roles(connection: Connection, passwords: dict[str, str]) -> None:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--retire-legacy-file-contents", action="store_true")
+    options = parser.parse_args()
     role_passwords = {
         "tutoria_api": os.environ["API_DB_PASSWORD"],
         "tutoria_worker": os.environ["WORKER_DB_PASSWORD"],
@@ -98,6 +113,8 @@ def main() -> None:
     try:
         with engine.begin() as connection:
             initialize(connection, role_passwords=role_passwords)
+            if options.retire_legacy_file_contents:
+                retire_legacy_originals(connection)
             if password := os.environ.get("DEV_ACCOUNT_PASSWORD"):
                 seed_dev_account(
                     connection,

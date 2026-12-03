@@ -163,27 +163,42 @@ integrarán por separado.
 
 ## Documentos
 
-`db/documents.py` adapta las tablas de documentos, metadatos del archivo y
-contenido del ZIP. `register_upload` guarda el archivo original en PostgreSQL y
-calcula SHA-256 sobre sus bytes. Si la clase ya tiene ese hash, emite
-`DuplicateDocumentWarning` y devuelve `None`. Un archivo con bytes distintos
-se registra como otro documento, incluso si tiene el mismo nombre. La fila
-inicial de `document_versions` sirve al procesamiento interno.
+`register_upload` guarda el original en el volumen definido por
+`TUTORIA_FILES_DIR`. PostgreSQL registra su clave relativa, nombre, MIME, tamaño
+y SHA-256. El hash permite detectar duplicados dentro de la clase. Una carga
+duplicada devuelve `None` y `DuplicateDocumentWarning` cuando está habilitado.
+Un archivo con bytes distintos se registra como otro documento, aunque
+conserve el nombre. La versión inicial sirve al procesamiento interno.
 
-`list_documents` lista los metadatos visibles para los miembros de la clase,
-con cursor por fecha e identificador. Las cargas se permiten en clases activas.
-El listado también funciona en clases archivadas. Usa ambos repositorios dentro
-de `transaction(user_id)` y vuelve a ejecutar `db-init` para instalar el módulo.
-`download_document` devuelve los bytes originales y los metadatos de descarga
-a los miembros activos de una clase visible. El archivo está disponible desde
-la carga. Los documentos retirados o archivos purgados quedan fuera.
+`list_documents` lista los metadatos con cursor por fecha e identificador.
+Las cargas requieren una clase activa. Los miembros también pueden listar y
+descargar documentos en clases archivadas. `download_document` devuelve la
+referencia autorizada y la API lee el original desde el volumen.
 
-`delete_document` permite a quien subió el archivo o a la coordinación borrar
-el documento de una clase activa. La operación elimina el archivo y sus metadatos,
-libera el hash y actualiza la revisión del corpus en la misma transacción.
-Las clases archivadas se mantienen en modo lectura. El borrado también elimina
-los derivados de procesamiento. Las operaciones de documentos se exponen como
-repositorios de base de datos.
+Quien subió el documento o la coordinación puede borrarlo de una clase activa.
+Al confirmar el borrado, PostgreSQL retira sus metadatos, libera el hash,
+actualiza la revisión del corpus y deja registrada la limpieza física. El
+mantenimiento periódico retira el original, sus Markdown derivados y las
+copias del formato anterior que corresponden al documento. El Markdown nuevo
+se guarda por ejecución de ingesta y se retira también al expirar esa ejecución.
+
+### Migrar un volumen existente
+
+Detén la versión anterior de la API y del worker y respalda la base antes de
+actualizar. `db-init` copia los originales desde `app.file_contents` al volumen
+compartido, verifica su SHA-256 y registra las claves. Las nuevas cargas se
+guardan directamente en el volumen. Las copias antiguas en carpetas con el
+nombre del curso siguen disponibles hasta que se borre su documento.
+
+Después de probar las descargas y la ingesta con el nuevo despliegue, confirma
+que existe un respaldo recuperable del volumen y retira los `bytea` antiguos:
+
+```bash
+docker compose run --rm db-init python -m backend.db.initialize --retire-legacy-file-contents
+```
+
+El comando verifica de nuevo los originales migrados antes de eliminar la tabla.
+Cada base de datos debe tener su propio volumen de documentos.
 
 ## Procesamiento y embeddings
 
@@ -473,7 +488,10 @@ administrativas de Compose, una vez instalado el esquema con `db-init`:
 docker compose run --rm db-init python -m backend.db.maintenance
 ```
 
-Cada ejecución recupera reservas vencidas y procesa hasta 25 purgas confirmadas. La
+Cada ejecución recupera reservas vencidas y procesa hasta 25 purgas confirmadas.
+Tras confirmar los cambios en PostgreSQL, retira hasta 100 referencias de
+archivos de la cola y elimina archivos huérfanos del formato actual. Repite
+el comando si `pending_file_deletions` sigue siendo mayor que cero. La
 retención se reclama una vez por día UTC en PostgreSQL. Si la transacción falla, se
 revierte la marca del día junto con el trabajo. Los trabajos terminales existentes al
 instalar el módulo comienzan su plazo de siete días en ese momento.
@@ -502,7 +520,8 @@ confirmados. El comprobante interno expira 30 días después de la confirmación
 ejecución, cuando ambas fechas cumplen el plazo. Conserva el registro externo mientras
 pueda restaurarse un respaldo anterior a cualquiera de sus purgas.
 
-Para restaurar, prepara una base aislada y confirma `begin_restore(conn)` antes de
+Respalda PostgreSQL y el volumen de documentos como un conjunto consistente.
+Para restaurar, prepara una base y un volumen aislados y confirma `begin_restore(conn)` antes de
 importar. Excluye el esquema `restore_control` del respaldo y vuelve a ejecutar el
 instalador después de importar. Valida el registro externo y pásalo completo, en orden
 de solicitud, como instancias de `DeletionReceipt` a `replay_restore(conn, receipts, expected_digest=...)`.
@@ -510,8 +529,9 @@ Obtén el digest de un manifiesto completo y autenticado fuera de la base. Calcu
 sobre un archivo parcial al momento de restaurar no comprueba su completitud.
 Una reproducción conflictiva revierte todo el lote y mantiene cerrada la barrera.
 La aplicación comprueba la barrera por transacción. Mantén aislada la base restaurada
-hasta confirmar la reproducción, también si hay consumidores que usan conexiones SQL
-directas. El respaldo, la custodia externa del registro y la invocación periódica son
+hasta confirmar la reproducción y ejecutar el mantenimiento con el volumen
+restaurado hasta vaciar `pending_file_deletions`. Aplica el mismo aislamiento
+si hay consumidores que usan conexiones SQL directas. El respaldo, la custodia externa del registro y la invocación periódica son
 responsabilidades del entorno de despliegue.
 
 ## Integrar solicitudes con la cola

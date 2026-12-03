@@ -7,6 +7,7 @@ import sqlalchemy as sa
 from sqlalchemy.engine import Connection
 
 from .connection import compose_database_url, require_restore_ready
+from .document_storage import cleanup_files, cleanup_orphans
 from .jobs import recover_jobs
 from .purge import purge_pending
 from .retention import run_retention
@@ -34,7 +35,24 @@ def main() -> None:
     try:
         with engine.begin() as conn:
             result = scheduler_tick(conn)
-        print(json.dumps(asdict(result)))
+        # Los archivos se retiran después de confirmar la retirada en PostgreSQL.
+        with engine.begin() as conn:
+            require_restore_ready(conn)
+            removed_files = cleanup_files(conn)
+            pending_files = conn.scalar(sa.text("SELECT count(*) FROM app.document_file_deletions"))
+        with engine.begin() as conn:
+            require_restore_ready(conn)
+            removed_orphans = cleanup_orphans(conn)
+        print(
+            json.dumps(
+                {
+                    **asdict(result),
+                    "processed_file_deletions": removed_files,
+                    "pending_file_deletions": pending_files,
+                    "removed_orphans": removed_orphans,
+                }
+            )
+        )
     finally:
         engine.dispose()
 

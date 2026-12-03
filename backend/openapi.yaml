@@ -353,7 +353,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/DocumentListResponse'
+                $ref: '#/components/schemas/DocumentUploadResponse'
         '415':
           description: Tipo de archivo no soportado
           content:
@@ -902,6 +902,23 @@ components:
       required: [data]
       properties:
         data: { type: array, items: { $ref: '#/components/schemas/Document' } }
+    DocumentUploadResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            type: object
+            required: [documentId, jobId, duplicate]
+            properties:
+              documentId: {type: [string, 'null'], format: uuid}
+              jobId: {type: [string, 'null'], format: uuid}
+              duplicate: {type: boolean}
+              existingDocumentId:
+                type: [string, 'null']
+                format: uuid
+                description: ID del documento existente y visible cuando la carga es duplicada.
     DocumentStatusResponse:
       type: object
       required: [data]

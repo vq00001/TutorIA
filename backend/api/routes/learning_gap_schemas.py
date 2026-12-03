@@ -181,10 +181,17 @@ class PersonalizedGraphRecommendation(GapModel):
     reason: str
 
 
+class StudyOrderNode(GapModel):
+    node_id: UUID
+    origin: Literal["course", "personal"]
+
+
 class PersonalizedGraph(GapModel):
     nodes: list[PersonalizedGraphNode]
     edges: list[PersonalizedGraphEdge]
     recommendations: list[PersonalizedGraphRecommendation]
+    study_order: list[StudyOrderNode] | None
+    study_order_error: Literal["PREREQUISITE_CYCLE"] | None
 
 
 class PersonalizedGraphResponse(GapModel):

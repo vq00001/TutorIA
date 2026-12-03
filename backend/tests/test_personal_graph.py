@@ -91,10 +91,17 @@ def test_accepted_gaps_are_private_and_leave_course_graph_unchanged(postgres, mo
         (first_node_id, str(jacobian), "new"),
         (str(integral), str(jacobian), "existing"),
     }
+    assert graph["studyOrder"] == [
+        {"nodeId": first_node_id, "origin": "personal"},
+        {"nodeId": str(integral), "origin": "course"},
+        {"nodeId": str(jacobian), "origin": "course"},
+    ]
+    assert graph["studyOrderError"] is None
     assert client.get(base + "/personalized", headers=coordinator).status_code == 403
     peer_graph = client.get(base + "/personalized", headers=peer).json()["data"]
     assert {node["key"] for node in peer_graph["nodes"]} == {str(integral), str(jacobian)}
     assert peer_graph["recommendations"] == []
+    assert peer_graph["studyOrder"] == graph["studyOrder"][1:]
 
     # El mismo tema se puede añadir al grafo privado de otro alumno.
     second = client.post(base + "/learning-gaps/accept", json=accepted, headers=peer)
@@ -108,6 +115,7 @@ def test_accepted_gaps_are_private_and_leave_course_graph_unchanged(postgres, mo
         second_node_id,
     }
     assert all(item["source"] != first_node_id for item in peer_graph["recommendations"])
+    assert peer_graph["studyOrder"][0] == {"nodeId": second_node_id, "origin": "personal"}
     assert (
         client.post(base + "/learning-gaps/accept", json=accepted, headers=own).status_code == 409
     )
@@ -120,6 +128,25 @@ def test_accepted_gaps_are_private_and_leave_course_graph_unchanged(postgres, mo
     assert [(edge["source"], edge["target"]) for edge in shared["edges"]] == [
         (str(integral), str(jacobian))
     ]
+
+    cycle = {
+        "recommendations": [
+            {
+                "targetConceptId": str(integral),
+                "existingConceptId": str(jacobian),
+                "reason": "Repasar el jacobiano antes de la integral",
+            }
+        ]
+    }
+    assert client.post(base + "/learning-gaps/accept", json=cycle, headers=own).status_code == 201
+    cyclic = client.get(base + "/personalized", headers=own)
+    assert cyclic.status_code == 200
+    cyclic_graph = cyclic.json()["data"]
+    assert cyclic_graph["studyOrder"] is None
+    assert cyclic_graph["studyOrderError"] == "PREREQUISITE_CYCLE"
+    assert cyclic_graph["nodes"] == graph["nodes"]
+    assert cyclic_graph["edges"] == graph["edges"]
+    assert client.get(base + "/personalized", headers=peer).json()["data"] == peer_graph
 
     # La política de PostgreSQL también impide escribir en nombre de otro alumno.
     set_user_context(postgres, first_student)

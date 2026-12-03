@@ -22,13 +22,9 @@ from ...db.learning_catalog import (
     list_course_edges,
 )
 from ...db.learning_plans import (
-    build_roadmap,
     create_learning_goal,
-    get_roadmap,
     has_learning_goal,
     list_learning_goals,
-    list_roadmap_steps,
-    list_roadmaps,
     set_learning_goal_status,
 )
 from ...db.learning_progress import list_concept_mastery
@@ -96,25 +92,6 @@ class Goal(LearningRow):
     created_at: datetime
 
 
-class Roadmap(LearningRow):
-    id: UUID
-    version_no: int
-    graph_revision: int
-    algorithm_version: str
-    created_at: datetime
-
-
-class RoadmapStep(LearningRow):
-    concept_id: UUID
-    position: int
-    label: str
-    mastery_level: str
-
-
-class RoadmapDetail(Roadmap):
-    steps: list[RoadmapStep]
-
-
 class LearningInput(BaseModel):
     @field_validator("*")
     @classmethod
@@ -166,7 +143,6 @@ def _write(connection, operation: Callable, *args, **kwargs):
             )
         if code == "23505" or primary in (
             "PREREQUISITE_CYCLE",
-            "GOAL_INACTIVE",
             "INVALID_GOAL_TRANSITION",
         ):
             return error_response(
@@ -297,43 +273,3 @@ def goals_status(
     return _identifier(
         _write(connection, set_learning_goal_status, courseId, goalId, payload.status)
     )
-
-
-@router.get(
-    "/learning-goals/{goalId}/roadmaps", response_model=Result[list[Roadmap]], responses=_ERRORS
-)
-def roadmaps_index(courseId: UUID, goalId: UUID, connection: AuthenticatedConnection):
-    if not has_learning_goal(connection, courseId, goalId):
-        return _missing()
-    return Result(
-        data=[
-            Roadmap.model_validate(dict(row)) for row in list_roadmaps(connection, courseId, goalId)
-        ]
-    )
-
-
-@router.post(
-    "/learning-goals/{goalId}/roadmaps", response_model=Result[Identifier], responses=_WRITE_ERRORS
-)
-def roadmaps_build(courseId: UUID, goalId: UUID, connection: AuthenticatedConnection):
-    if not has_learning_goal(connection, courseId, goalId):
-        return _missing()
-    return _identifier(_write(connection, build_roadmap, courseId, goalId))
-
-
-@router.get(
-    "/learning-goals/{goalId}/roadmaps/{roadmapId}",
-    response_model=Result[RoadmapDetail],
-    responses=_ERRORS,
-)
-def roadmaps_detail(
-    courseId: UUID, goalId: UUID, roadmapId: UUID, connection: AuthenticatedConnection
-):
-    row = get_roadmap(connection, courseId, goalId, roadmapId)
-    if row is None:
-        return _missing()
-    steps = [
-        RoadmapStep.model_validate(dict(step))
-        for step in list_roadmap_steps(connection, courseId, roadmapId)
-    ]
-    return Result(data=RoadmapDetail(**Roadmap.model_validate(dict(row)).model_dump(), steps=steps))

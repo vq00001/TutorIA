@@ -16,9 +16,10 @@ from sqlalchemy.exc import SQLAlchemyError
 from ..core.config import Config
 from ..db.connection import set_user_context
 from ..db.jobs import claim_job, fail_job, recover_jobs, renew_job_lease
-from ..db.vector_search import search_course_chunks
+from ..db.vector_search import generation_sources_for_hits, search_course_chunks
 from ..integrations.embeddings import embed
 from ..integrations.llm import chat_completion
+from .lesson_worker import lesson_failure, process_lesson_job
 
 
 def worker_engine():
@@ -139,19 +140,6 @@ def process_job(engine, job, config: Config, space_id: UUID) -> None:
     body = json.dumps(
         {"messages": [{"role": "user", "content": prompt}]}, ensure_ascii=False
     ).encode()
-    sources = [
-        {
-            "document_id": str(hit["document_id"]),
-            "run_id": str(hit["run_id"]),
-            "parent_id": str(hit["parent_id"]),
-            "child_id": str(hit["child_id"]),
-            "embedding_space_id": str(hit["embedding_space_id"]),
-            "start_offset": hit["start_offset"],
-            "end_offset": hit["end_offset"],
-            "score": float(hit["score"]),
-        }
-        for hit in hits
-    ]
     content = [{"type": "text", "text": answer}]
     citations = [
         {
@@ -169,7 +157,7 @@ def process_job(engine, job, config: Config, space_id: UUID) -> None:
                     job.id,
                     job.lease_token,
                     body,
-                    cast(sources, JSONB),
+                    cast(generation_sources_for_hits(hits), JSONB),
                 )
             )
         )
@@ -221,7 +209,7 @@ def main() -> None:
         while True:
             with engine.begin() as connection:
                 recover_jobs(connection)
-                job = claim_job(connection, "chat-worker", kinds=["generate_chat"])
+                job = claim_job(connection, "chat-worker", kinds=["generate_chat", "generate_lesson"])
             if job is None:
                 time.sleep(2)
                 continue
@@ -233,8 +221,11 @@ def main() -> None:
             )
             heartbeat.start()
             try:
-                process_job(engine, job, config, space_id)
-                print(f"Chat procesado: {job.id}", flush=True)
+                if job.kind == "generate_lesson":
+                    process_lesson_job(engine, job, config, space_id)
+                else:
+                    process_job(engine, job, config, space_id)
+                print(f"Trabajo procesado: {job.id} ({job.kind})", flush=True)
             except (
                 KeyError,
                 TypeError,
@@ -242,14 +233,21 @@ def main() -> None:
                 requests.RequestException,
                 SQLAlchemyError,
             ) as exc:
-                print(f"Error al procesar {job.id}: {type(exc).__name__}: {exc}", flush=True)
+                if job.kind == "generate_lesson":
+                    error_code, retryable = lesson_failure(exc)
+                    print(f"Error al procesar {job.id}: {error_code}", flush=True)
+                    if error_code == "JOB_LEASE_LOST":
+                        continue
+                else:
+                    error_code, retryable = "CHAT_GENERATION_FAILED", False
+                    print(f"Error al procesar {job.id}: {type(exc).__name__}: {exc}", flush=True)
                 with engine.begin() as connection:
                     fail_job(
                         connection,
                         job.id,
                         job.lease_token,
-                        error_code="CHAT_GENERATION_FAILED",
-                        retryable=False,
+                        error_code=error_code,
+                        retryable=retryable,
                     )
             finally:
                 stop.set()

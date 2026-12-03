@@ -18,6 +18,7 @@ from ...db.personal_graph import (
 )
 from ...db.sessions import get_session_user
 from ...knowledge_graph.learning_gaps import infer_gaps, normalized
+from ...knowledge_graph.study_order import NodeKey, PrerequisiteCycle, topological_study_order
 from .dependencies import (
     AuthenticatedConnection,
     BearerToken,
@@ -43,6 +44,7 @@ from .learning_gap_schemas import (
     SavedGapResult,
     SavedPersonalNode,
     SavedRecommendation,
+    StudyOrderNode,
     WeakConcept,
 )
 
@@ -262,8 +264,33 @@ def personalized_knowledge_graph(courseId: UUID, connection: AuthenticatedConnec
     personal_nodes = list_personal_nodes(connection, courseId)
     recommendations = list_personal_recommendations(connection, courseId)
 
+    labels: dict[NodeKey, str] = {("course", row.id): row.canonical_key for row in course_nodes}
+    labels.update({("personal", row.id): row.canonical_key for row in personal_nodes})
+    prerequisites: list[tuple[NodeKey, NodeKey]] = [
+        (("course", row.source_id), ("course", row.target_id)) for row in course_edges
+    ]
+    for row in recommendations:
+        source: NodeKey = (
+            ("course", row.existing_concept_id)
+            if row.existing_concept_id is not None
+            else ("personal", row.personal_node_id)
+        )
+        prerequisites.append((source, ("course", row.target_concept_id)))
+
+    try:
+        study_order = [
+            StudyOrderNode(node_id=node_id, origin=origin)
+            for origin, node_id in topological_study_order(labels, prerequisites)
+        ]
+        study_order_error = None
+    except PrerequisiteCycle:
+        study_order = None
+        study_order_error = "PREREQUISITE_CYCLE"
+
     return PersonalizedGraphResponse(
         data=PersonalizedGraph(
+            study_order=study_order,
+            study_order_error=study_order_error,
             nodes=[
                 PersonalizedGraphNode(
                     key=row.id,

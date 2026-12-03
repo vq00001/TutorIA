@@ -43,6 +43,7 @@ export interface ChatMessage {
   parts: MessagePart[]
   createdAt: Date
   awaitingResponse?: boolean
+  processingAttachments?: boolean
   isError?: boolean
   sourceDocuments?: SourceDocumentDto[]
 }

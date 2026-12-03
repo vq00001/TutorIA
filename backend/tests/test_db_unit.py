@@ -62,6 +62,7 @@ def test_installation_prepares_vector_and_schema_before_users(monkeypatch):
     monkeypatch.setattr(bootstrap, "install_processing", Mock())
     monkeypatch.setattr(bootstrap, "install_quotas", Mock())
     monkeypatch.setattr(bootstrap, "install_exam_attempts", Mock())
+    monkeypatch.setattr(bootstrap, "migrate_originals", Mock())
     bootstrap.initialize(conn)
     assert "pg_advisory_xact_lock" in str(conn.execute.call_args_list[0].args[0])
     assert "CREATE SCHEMA IF NOT EXISTS app" in str(conn.execute.call_args_list[1].args[0])

@@ -19,6 +19,10 @@ interface JobResponse {
   data: { state: 'queued' | 'running' | 'succeeded' | 'failed'; errorCode: string | null }
 }
 
+interface HistoryResponse {
+  messages: MessageDto[]
+}
+
 export async function uploadPromptFiles(courseId: string, files: File[]) {
   if (files.length === 0) return
 
