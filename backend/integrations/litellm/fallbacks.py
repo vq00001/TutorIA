@@ -50,7 +50,7 @@ def get_fallbacks(model: str, fallback_type: str = "general") -> list[str]:
     fallback_models = response.json().get("fallback_models", [])
 
     if not isinstance(fallback_models, list):
-        raise ValueError(f"El AI gateway retornó una respuesta inválida: {response.json()}")
+        raise TypeError(f"El AI gateway retornó una respuesta inválida: {response.json()}")
 
     return fallback_models
 

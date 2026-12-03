@@ -60,7 +60,7 @@ def info_models() -> list[dict[str, Any]]:
     data = response.json().get("data", [])
 
     if not isinstance(data, list):
-        raise ValueError(f"El AI gateway retornó una respuesta inválida: {response.json()}")
+        raise TypeError(f"El AI gateway retornó una respuesta inválida: {response.json()}")
 
     return data
 
