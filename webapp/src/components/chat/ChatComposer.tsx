@@ -9,7 +9,7 @@ import { useAppData } from '../../contexts/AppDataContext'
 
 import { compatible_file_formats, isSupportedFile } from '../../types'
 
-export function ChatComposer({ courseId }: { courseId: string }) {
+export function ChatComposer({ courseId, conversationId }: { courseId: string; conversationId?: string }) {
   const [value, setValue] = useState('')
   const [attached, setAttached] = useState<File[]>([])
   const [error, setError] = useState('')
@@ -28,7 +28,7 @@ export function ChatComposer({ courseId }: { courseId: string }) {
     sending.current = true
     setIsSending(true)
     try {
-      await sendPrompt(courseId, value.trim(), attached)
+      await sendPrompt(courseId, value.trim(), attached, conversationId)
       setValue('')
       setAttached([])
       setError('')

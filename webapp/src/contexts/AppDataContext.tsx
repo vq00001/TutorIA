@@ -13,11 +13,12 @@ import {
   databaseApi,
   type TutorIADataApi,
 } from '../services/databaseApi'
-import { sendPrompt as requestPrompt, uploadPromptFiles, waitForAssistant } from '../services/llmApi'
+import { sendPrompt as requestPrompt, startConversation as requestStartConversation, uploadPromptFiles, waitForAssistant } from '../services/llmApi'
 
 import type {
   ChatMessage,
   ChatMessageDto,
+  ConversationSummaryDto,
   Course,
   DashboardSummary,
   GraphologyExport,
@@ -40,11 +41,13 @@ interface AppDataContextValue {
 
   materialsByCourse: Record<string, MaterialFile[]>
   messagesByCourse: Record<string, ChatMessage[]>
+  conversationsByCourse: Record<string, ConversationSummaryDto[]>
   graphsByCourse: Record<string, GraphologyExport>
 
   loadError: string | null
 
-  sendPrompt: (courseId: string, content: string, files?: File[]) => Promise<void>
+  sendPrompt: (courseId: string, content: string, files?: File[], conversationId?: string) => Promise<void>
+  createConversation: (courseId: string) => Promise<ConversationSummaryDto>
 
   addCourse: (course: NewCourse) => Promise<Course>
   updateCourse: (courseId: string, course: NewCourse) => Promise<Course>
@@ -104,6 +107,7 @@ export function AppDataProvider({
   const [messagesByCourse, setMessagesByCourse] = useState<
     Record<string, ChatMessage[]>
   >({})
+  const [conversationsByCourse, setConversationsByCourse] = useState<Record<string, ConversationSummaryDto[]>>({})
 
   const [graphsByCourse, setGraphsByCourse] = useState<
     Record<string, GraphologyExport>
@@ -131,9 +135,10 @@ export function AppDataProvider({
 
         const loaded = await Promise.all(
           coursesResponse.data.map(async (course) => {
-            const [materials, chat, graph] = await Promise.all([
+            const [materials, chat, conversations, graph] = await Promise.all([
               api.getCourseMaterials(course.id),
               api.getCourseMessages(course.id),
+              api.getCourseConversations(course.id),
               api.getCourseGraph(course.id),
             ])
 
@@ -141,6 +146,7 @@ export function AppDataProvider({
               id: course.id,
               materials: materials.data.map(adaptMaterial),
               messages: chat.data.map(adaptMessage),
+              conversations: conversations.data,
               graph: graph.data,
             }
           })
@@ -163,6 +169,7 @@ export function AppDataProvider({
             loaded.map((item) => [item.id, item.messages])
           )
         )
+        setConversationsByCourse(Object.fromEntries(loaded.map((item) => [item.id, item.conversations])))
 
         setGraphsByCourse(
           Object.fromEntries(
@@ -194,16 +201,18 @@ export function AppDataProvider({
   // Chat messages
 
   const sendPrompt = useCallback(
-    async (courseId: string, content: string, files: File[] = []) => {
+    async (courseId: string, content: string, files: File[] = [], conversationId?: string) => {
       const now = new Date()
       const placeholderId = crypto.randomUUID()
+      const userMessageId = crypto.randomUUID()
 
       setMessagesByCourse((current) => ({
         ...current,
         [courseId]: [
           ...(current[courseId] ?? []),
           {
-            id: crypto.randomUUID(),
+            id: userMessageId,
+            conversationId,
             role: 'user',
             createdAt: now,
             parts: [
@@ -215,6 +224,7 @@ export function AppDataProvider({
           },
           {
             id: placeholderId,
+            conversationId,
             role: 'assistant',
             createdAt: new Date(now.getTime() + 1000),
             awaitingResponse: true,
@@ -225,11 +235,36 @@ export function AppDataProvider({
 
       try {
         await uploadPromptFiles(courseId, files)
-        const response = await requestPrompt(courseId, content, conversationByCourse[courseId])
+        const response = await requestPrompt(courseId, content, conversationId ?? conversationByCourse[courseId])
         setConversationByCourse((current) => ({
           ...current,
           [courseId]: response.data.conversationId,
         }))
+        setMessagesByCourse((current) => ({
+          ...current,
+          [courseId]: (current[courseId] ?? []).map((message) =>
+            message.id === placeholderId || message.id === userMessageId
+              ? { ...message, conversationId: response.data.conversationId }
+              : message,
+          ),
+        }))
+        setConversationsByCourse((current) => ({
+          ...current,
+          [courseId]: [
+            {
+              id: response.data.conversationId, courseId,
+              title: content.trim().slice(0, 80),
+              status: 'active',
+              createdAt: now.toISOString(),
+              updatedAt: new Date().toISOString()
+            },
+            ...(current[courseId] ?? []).filter((conversation) => conversation.id !== response.data.conversationId),
+          ],
+        }))
+        void api.getCourseConversations(courseId).then((result) => {
+          setConversationsByCourse((current) => ({ ...current, [courseId]: result.data }))
+        }).catch(() => undefined)
+
         const assistant = await waitForAssistant(
           courseId,
           response.data.conversationId,
@@ -241,7 +276,7 @@ export function AppDataProvider({
           ...current,
           [courseId]: [
             ...(current[courseId] ?? []).filter((message) => message.id !== placeholderId),
-            adaptAssistantMessage(assistant),
+            { ...adaptAssistantMessage(assistant), conversationId: response.data.conversationId },
           ],
         }))
       } catch (error) {
@@ -264,8 +299,18 @@ export function AppDataProvider({
         }))
       }
     },
-    [conversationByCourse]
+    [api, conversationByCourse]
   )
+
+  const createConversation = useCallback(async (courseId: string) => {
+    const conversation = await requestStartConversation(courseId)
+    setConversationsByCourse((current) => ({
+      ...current,
+      [courseId]: [conversation, ...(current[courseId] ?? []).filter((item) => item.id !== conversation.id)],
+    }))
+    setConversationByCourse((current) => ({ ...current, [courseId]: conversation.id }))
+    return conversation
+  }, [])
 
   // Materials management
 
@@ -356,9 +401,11 @@ export function AppDataProvider({
       courses,
       materialsByCourse,
       messagesByCourse,
+      conversationsByCourse,
       graphsByCourse,
       loadError,
       sendPrompt,
+      createConversation,
       addCourse,
       updateCourse,
       removeCourse,
@@ -373,9 +420,11 @@ export function AppDataProvider({
       courses,
       materialsByCourse,
       messagesByCourse,
+      conversationsByCourse,
       graphsByCourse,
       loadError,
       sendPrompt,
+      createConversation,
       addCourse,
       updateCourse,
       removeCourse,

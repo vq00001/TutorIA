@@ -1,11 +1,12 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { ArrowLeft, CheckCircle2 } from 'lucide-react'
-import { Link, useParams, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 
 import { ChatComposer } from '../components/chat/ChatComposer'
 import { MessageRenderer } from '../components/chat/MessageRenderer'
 import { useAppData } from '../contexts/AppDataContext'
 import { updateStudySession } from '../services/databaseApi'
+import { getStudyConversation, rememberStudyConversation } from '../services/studyConversations'
 
 const KnowledgeGraph = lazy(() =>
   import('../components/graph/KnowledgeGraph').then((module) => ({
@@ -17,6 +18,7 @@ const KnowledgeGraph = lazy(() =>
 export function ChatPage() {
   const { courseId } = useParams()
   const [searchParams] = useSearchParams()
+  const navigate = useNavigate()
   const data = useAppData()
   const lesson = searchParams.get('lesson')
   const studySessionId = searchParams.get('studySession')
@@ -58,11 +60,27 @@ export function ChatPage() {
   }, [messages])
 
   useEffect(() => {
-    if (data.status !== 'ready' || !lesson || !studySessionId || initializedLesson.current === studySessionId || localStorage.getItem(`tutoria-study-intro:${studySessionId}`)) return
+    if (data.status !== 'ready' || !lesson || !studySessionId || !courseId || initializedLesson.current === studySessionId) return
     initializedLesson.current = studySessionId
-    localStorage.setItem(`tutoria-study-intro:${studySessionId}`, 'sent')
-    void data.sendPrompt(courseId ?? '', `Quiero estudiar la clase «${lesson}» de forma estructurada. Empieza explicando el objetivo de aprendizaje, luego presenta una explicación clara por pasos, un ejemplo aplicado y una pregunta breve para comprobar mi comprensión. Después responde mis preguntas manteniendo el foco en esta clase.`, [])
-  }, [courseId, data.sendPrompt, data.status, lesson, studySessionId])
+    void (async () => {
+      try {
+        let conversationId = getStudyConversation(courseId, studySessionId)
+        if (!conversationId) {
+          const conversation = await data.createConversation(courseId)
+          conversationId = conversation.id
+          rememberStudyConversation(courseId, studySessionId, conversationId)
+        }
+
+        const params = new URLSearchParams(searchParams)
+        params.set('conversation', conversationId)
+        navigate({ search: params.toString() }, { replace: true })
+
+        await data.sendPrompt(courseId, `Quiero estudiar la clase «${lesson}» de forma estructurada. Empieza explicando el objetivo de aprendizaje, luego presenta una explicación clara por pasos, un ejemplo aplicado y una pregunta breve para comprobar mi comprensión. Después responde mis preguntas manteniendo el foco en esta clase.`, [], conversationId)
+      } catch (error) {
+        setSessionNotice(error instanceof Error ? error.message : 'No se pudo iniciar la conversación de estudio.')
+      }
+    })()
+  }, [courseId, data.createConversation, data.sendPrompt, data.status, lesson, navigate, searchParams, studySessionId])
 
   useEffect(() => {
     if (!studySessionId || !courseId || sessionFinished) return
@@ -182,7 +200,7 @@ export function ChatPage() {
 
           {/* Message composer */}
           <div className="chat-compose-area">
-            {selectedConversation ? <Link className="secondary-button" to={`/cursos/${course.id}/chat`}>Volver a la conversación actual</Link> : <ChatComposer courseId={course.id} />}
+            <ChatComposer courseId={course.id} conversationId={selectedConversation ?? undefined} />
 
             <small className="privacy-note">
               ✦ TutorIA puede cometer errores. Contrasta información importante

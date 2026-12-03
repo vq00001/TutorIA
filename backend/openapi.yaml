@@ -428,6 +428,16 @@ paths:
     get:
       tags: [Conversations]
       summary: Lista las conversaciones del usuario en el curso
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - name: beforeUpdatedAt
+          in: query
+          schema: { type: string, format: date-time }
+        - name: beforeId
+          in: query
+          schema: { type: string, format: uuid }
       responses:
         '200':
           description: Conversaciones
@@ -437,7 +447,12 @@ paths:
                 $ref: '#/components/schemas/ConversationListResponse'
     post:
       tags: [Conversations]
-      summary: Crea una conversación y realiza una consulta al LLM
+      summary: Crea una conversación y envía la primera pregunta
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 128 }
       requestBody:
         required: true
         content:
@@ -445,16 +460,34 @@ paths:
             schema:
               $ref: '#/components/schemas/AskRequest'
       responses:
-        '201':
-          description: Conversación con la respuesta del LLM
+        '202':
+          description: Pregunta aceptada para procesamiento
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ConversationResponse'
+                $ref: '#/components/schemas/SendResponse'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+
+  /courses/{courseId}/conversations/start:
+    parameters:
+      - $ref: '#/components/parameters/CourseId'
+    post:
+      tags: [Conversations]
+      summary: Inicia una conversación vacía
+      responses:
+        '201':
+          description: Conversación creada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationResponse'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
 
   /courses/{courseId}/conversations/{conversationId}:
     parameters:
@@ -465,14 +498,21 @@ paths:
         schema: { type: string, format: uuid }
     get:
       tags: [Conversations]
-      summary: Retoma una conversación
+      summary: Consulta el historial de una conversación
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+        - name: afterSequence
+          in: query
+          schema: { type: integer, minimum: 0, default: 0 }
       responses:
         '200':
           description: Mensajes de la conversación
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ConversationResponse'
+                $ref: '#/components/schemas/ConversationHistoryResponse'
     delete:
       tags: [Conversations]
       summary: Elimina una conversación
@@ -490,6 +530,11 @@ paths:
     post:
       tags: [Conversations]
       summary: Envía una pregunta a una conversación existente
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 128 }
       requestBody:
         required: true
         content:
@@ -497,12 +542,12 @@ paths:
             schema:
               $ref: '#/components/schemas/AskRequest'
       responses:
-        '201':
-          description: Respuesta del LLM
+        '202':
+          description: Pregunta aceptada para procesamiento
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/MessageResponse'
+                $ref: '#/components/schemas/SendResponse'
 
   /courses/{courseId}/exams:
     parameters:
@@ -1083,12 +1128,12 @@ components:
         data: { $ref: '#/components/schemas/Message' }
     Conversation:
       type: object
-      required: [id, courseId, title, messages, createdAt, updatedAt]
+      required: [id, courseId, title, status, createdAt, updatedAt]
       properties:
         id: { type: string, format: uuid }
         courseId: { type: string, format: uuid }
         title: { type: string }
-        messages: { type: array, items: { $ref: '#/components/schemas/Message' } }
+        status: { type: string, enum: [active, closed] }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
     ConversationResponse:
@@ -1098,9 +1143,38 @@ components:
         data: { $ref: '#/components/schemas/Conversation' }
     ConversationListResponse:
       type: object
-      required: [data]
+      required: [data, nextCursor]
       properties:
         data: { type: array, items: { $ref: '#/components/schemas/Conversation' } }
+        nextCursor:
+          oneOf:
+            - $ref: '#/components/schemas/ConversationCursor'
+            - type: 'null'
+    ConversationCursor:
+      type: object
+      required: [beforeUpdatedAt, beforeId]
+      properties:
+        beforeUpdatedAt: { type: string, format: date-time }
+        beforeId: { type: string, format: uuid }
+    ConversationHistoryResponse:
+      type: object
+      required: [data, messages, nextAfterSequence]
+      properties:
+        data: { $ref: '#/components/schemas/Conversation' }
+        messages: { type: array, items: { $ref: '#/components/schemas/Message' } }
+        nextAfterSequence: { type: integer, nullable: true }
+    SendResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [conversationId, messageId, generationId, jobId]
+          properties:
+            conversationId: { type: string, format: uuid }
+            messageId: { type: string, format: uuid }
+            generationId: { type: string, format: uuid }
+            jobId: { type: string, format: uuid }
     AskRequest:
       type: object
       required: [question]

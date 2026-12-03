@@ -123,6 +123,10 @@ def create_conversation(conn: Connection, course_id: UUID, title: str) -> UUID:
     return conn.execute(sa.select(sa.func.app.create_conversation(course_id, title))).scalar_one()
 
 
+def rename_conversation(conn: Connection, course_id: UUID, conversation_id: UUID, title: str) -> None:
+    conn.execute(sa.select(sa.func.app.rename_empty_conversation(course_id, conversation_id, title[:255])))
+
+
 def _append_message(
     conn: Connection,
     course_id: UUID,
@@ -410,8 +414,34 @@ def _install_conversation_writes(conn: Connection) -> None:
         END
         $$"""
     )
+    conn.exec_driver_sql(
+        """CREATE OR REPLACE FUNCTION app.rename_empty_conversation(
+            cid uuid, conversation uuid, conversation_title text
+        ) RETURNS void
+        LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+        AS $$
+        DECLARE actor uuid := app.course_actor();
+        BEGIN
+            IF length(btrim(conversation_title)) = 0 OR length(conversation_title) > 255
+               OR NOT app.lock_history_scope(cid, actor) THEN
+                RAISE EXCEPTION 'NOT_AUTHORIZED' USING ERRCODE = '42501';
+            END IF;
+            UPDATE app.conversations AS c SET title = conversation_title
+            WHERE c.id = conversation AND c.course_id = cid AND c.user_id = actor
+              AND c.status = 'active'
+              AND NOT EXISTS (
+                  SELECT FROM app.messages AS m
+                  WHERE m.conversation_id = c.id AND m.course_id = cid AND m.user_id = actor
+              );
+            IF NOT FOUND THEN
+                RAISE EXCEPTION 'NOT_AUTHORIZED' USING ERRCODE = '42501';
+            END IF;
+        END
+        $$"""
+    )
     signatures = (
         "app.create_conversation(uuid, text), "
+        "app.rename_empty_conversation(uuid, uuid, text), "
         "app.append_conversation_message(uuid, uuid, jsonb, uuid, uuid)"
     )
     conn.exec_driver_sql(f"REVOKE ALL ON FUNCTION {signatures} FROM PUBLIC")

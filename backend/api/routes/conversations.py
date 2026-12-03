@@ -19,6 +19,7 @@ from ...db.conversations import (
     get_conversation,
     list_conversations,
     list_messages,
+    rename_conversation,
 )
 from ...db.courses import get_member_course
 from ...db.generations import start_generation
@@ -65,6 +66,10 @@ class ConversationCursor(BaseModel):
 class ConversationPage(BaseModel):
     data: list[Conversation]
     nextCursor: ConversationCursor | None
+
+
+class ConversationResponse(BaseModel):
+    data: Conversation
 
 
 class Message(BaseModel):
@@ -229,6 +234,22 @@ def conversations_index(
     return ConversationPage(data=[_conversation(row) for row in page], nextCursor=cursor)
 
 
+@router.post("/start", status_code=201, response_model=ConversationResponse, responses=_ERRORS)
+def conversations_start(
+    courseId: UUID, connection: AuthenticatedConnection
+) -> ConversationResponse | JSONResponse:
+    course = get_member_course(connection, courseId)
+    if course is None:
+        return _not_found()
+    if course.status != "active":
+        return error_response(403, "CHAT_NOT_ACTIVE", "El curso no admite nuevas conversaciones.")
+    conversation_id = create_conversation(connection, courseId, "Nueva conversación")
+    row = get_conversation(connection, courseId, conversation_id)
+    if row is None:
+        return _not_found()
+    return ConversationResponse(data=_conversation(row))
+
+
 @router.get("/{conversationId}", response_model=History, responses=_ERRORS)
 def conversations_history(
     courseId: UUID,
@@ -282,6 +303,8 @@ def _send(
         if target is None:
             title = " ".join(payload.question.split())[:255]
             target = create_conversation(conn, course_id, title)
+        elif not list_messages(conn, course_id, target, limit=1):
+            rename_conversation(conn, course_id, target, " ".join(payload.question.split()))
         message = append_user_message(
             conn, course_id, target, [{"type": "text", "text": payload.question}]
         )
