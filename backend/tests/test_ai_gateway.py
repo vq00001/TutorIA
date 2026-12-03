@@ -42,8 +42,8 @@ def _make_config(**overrides) -> Config:
         "ollama_url": "http://ollama.invalid:11434",
         "model_embed": "all-minilm",
         "model_llm": "chat-principal",
-        "gateway_url": "http://gateway.test:4000",
-        "gateway_api_key": "sk-test",
+        "litellm_url": "http://gateway.test:4000",
+        "litellm_master_key": "sk-test",
     }
     params.update(overrides)
     return Config(**params)
