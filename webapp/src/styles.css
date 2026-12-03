@@ -2286,14 +2286,113 @@ label select {
 
 .message-content.message-error { color: #9e3427; }
 
-.logout-button {
-  border: 0;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--text-secondary, #77706c);
-  font: inherit;
-  cursor: pointer;
+/* Shared account dropdown */
+.user-menu {
+  position: relative;
+  min-width: 0;
 }
 
-.logout-button:hover { background: var(--surface-hover, #f1ece8); }
+.user-menu--sidebar {
+  width: 100%;
+}
+
+.user-menu-trigger {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 5px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  text-align: left;
+}
+
+.user-menu--sidebar .user-menu-trigger {
+  width: 100%;
+  padding: 7px;
+}
+
+.user-menu-trigger:hover,
+.user-menu-trigger[aria-expanded="true"] {
+  background: var(--surface-soft);
+  border-color: var(--border-strong);
+}
+
+.user-menu-trigger:focus-visible,
+.user-menu-item:focus-visible {
+  outline: 2px solid var(--mauve);
+  outline-offset: 2px;
+}
+
+.user-menu-identity {
+  flex: 1;
+  min-width: 0;
+}
+
+.user-menu-identity strong,
+.user-menu-identity small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.user-menu-chevron {
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+
+.user-menu-panel {
+  position: absolute;
+  z-index: 30;
+  width: 208px;
+  max-width: calc(100vw - 28px);
+  padding: 6px;
+  box-sizing: border-box;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.user-menu--topbar .user-menu-panel {
+  top: calc(100% + 8px);
+  right: 0;
+}
+
+.user-menu--sidebar .user-menu-panel {
+  bottom: calc(100% + 8px);
+  left: 0;
+  width: 100%;
+}
+
+.user-menu-heading {
+  padding: 8px 10px 10px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-strong);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.user-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  font-size: 12px;
+}
+
+.user-menu-item:not(:disabled):hover {
+  background: color-mix(in srgb, var(--mauve) 12%, transparent);
+  color: var(--mauve);
+}
+
+.user-menu-item:disabled {
+  color: var(--text-muted);
+}
