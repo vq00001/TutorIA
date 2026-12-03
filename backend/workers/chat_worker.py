@@ -18,7 +18,7 @@ from ..db.connection import set_user_context
 from ..db.jobs import claim_job, fail_job, recover_jobs, renew_job_lease
 from ..db.vector_search import search_course_chunks
 from ..integrations.embeddings import embed
-from ..integrations.llm import chat_completion
+from ..integrations.litellm.chat import chat_completion
 
 
 def worker_engine():

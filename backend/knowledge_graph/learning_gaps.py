@@ -5,7 +5,7 @@ import unicodedata
 from pathlib import Path
 
 from backend.core.config import Config
-from backend.integrations.llm import chat_completion
+from backend.integrations.litellm.chat import chat_completion
 
 
 def normalized(label):

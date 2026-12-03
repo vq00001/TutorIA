@@ -24,7 +24,7 @@ from ...db.courses import get_member_course
 from ...db.generations import start_generation
 from ...db.idempotency import run_idempotent
 from ...db.jobs import enqueue_job
-from ...integrations.llm import chat_completion
+from ...integrations.litellm.chat import chat_completion
 from .dependencies import AuthenticatedConnection, ErrorResponse, error_response
 
 router = APIRouter(prefix="/courses/{courseId}/conversations", tags=["Conversations"])

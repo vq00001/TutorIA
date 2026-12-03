@@ -7,7 +7,7 @@ import sys
 import requests
 
 from ..core.config import Config
-from ..integrations.llm import chat_completion
+from ..integrations.litellm.chat import chat_completion
 
 
 def generate_chunk_context(config: Config, breadcrumb: str, text: str) -> str:

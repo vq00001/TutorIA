@@ -28,7 +28,8 @@ from unittest.mock import MagicMock, patch
 import requests
 
 from backend.core.config import Config
-from backend.integrations.llm import generate_answer
+from backend.integrations.litellm.chat import generate_answer
+from backend.integrations.litellm.client import client as client_litellm
 
 DOCUMENTS = [{"filename": "notas.md", "text": "La capital de Chile es Santiago."}]
 QUESTION = "¿Cuál es la capital de Chile?"
@@ -54,58 +55,75 @@ def _fake_response(body: dict) -> MagicMock:
 
 
 class TestGatewayRouting(unittest.TestCase):
-    """Pruebas con `requests.post` mockeado: no requieren servicios."""
+    """Pruebas con `requests.request` mockeado: no requieren servicios."""
+
+    def setUp(self):
+        base_url_patch = patch.object(client_litellm, "base_url", "http://gateway.test:4000")
+        base_url_patch.start()
+        self.addCleanup(base_url_patch.stop)
+
+        headers_patch = patch.object(
+            client_litellm,
+            "headers",
+            {
+                "Content-Type": "application/json",
+                "Authorization": "Bearer sk-test",
+            },
+        )
+        headers_patch.start()
+        self.addCleanup(headers_patch.stop)
 
     def test_posts_to_gateway_endpoint_with_auth_and_alias(self):
         body = {"choices": [{"message": {"content": "Santiago [1]"}}]}
-        with patch("requests.post", return_value=_fake_response(body)) as post:
+        with patch("requests.request", return_value=_fake_response(body)) as request:
             generate_answer(_make_config(), QUESTION, DOCUMENTS)
 
-        post.assert_called_once()
-        args, kwargs = post.call_args
-        url = args[0] if args else kwargs["url"]
+        request.assert_called_once()
+        method, url = request.call_args.args
+        kwargs = request.call_args.kwargs
+        self.assertEqual(method, "POST")
         self.assertEqual(url, "http://gateway.test:4000/v1/chat/completions")
         self.assertEqual(kwargs["headers"]["Authorization"], "Bearer sk-test")
         self.assertEqual(kwargs["json"]["model"], "chat-principal")
 
     def test_does_not_send_ollama_specific_fields(self):
         body = {"choices": [{"message": {"content": "ok"}}]}
-        with patch("requests.post", return_value=_fake_response(body)) as post:
+        with patch("requests.request", return_value=_fake_response(body)) as request:
             generate_answer(_make_config(), QUESTION, DOCUMENTS)
 
-        payload = post.call_args.kwargs["json"]
+        payload = request.call_args.kwargs["json"]
         for field in ("think", "options", "num_predict"):
             self.assertNotIn(field, payload)
 
     def test_never_calls_ollama_directly(self):
         config = _make_config()
         body = {"choices": [{"message": {"content": "ok"}}]}
-        with patch("requests.post", return_value=_fake_response(body)) as post:
+        with patch("requests.request", return_value=_fake_response(body)) as request:
             generate_answer(config, QUESTION, DOCUMENTS)
 
-        for call in post.call_args_list:
-            url = call.args[0] if call.args else call.kwargs["url"]
+        for call in request.call_args_list:
+            url = call.args[1]
             self.assertNotIn(config.ollama_url, url)
             self.assertNotIn("/api/chat", url)
 
     def test_parses_openai_format_and_strips_think_blocks(self):
         body = {"choices": [{"message": {"content": "<think>razonando...</think>Santiago [1]"}}]}
-        with patch("requests.post", return_value=_fake_response(body)):
+        with patch("requests.request", return_value=_fake_response(body)):
             answer = generate_answer(_make_config(), QUESTION, DOCUMENTS)
         self.assertEqual(answer, "Santiago [1]")
 
     def test_invalid_response_raises_value_error(self):
         for bad_body in ({}, {"choices": []}, {"message": {"content": "x"}}):
             with (
-                patch("requests.post", return_value=_fake_response(bad_body)),
+                patch("requests.request", return_value=_fake_response(bad_body)),
                 self.assertRaises(ValueError),
             ):
                 generate_answer(_make_config(), QUESTION, DOCUMENTS)
 
     def test_no_documents_makes_no_request(self):
-        with patch("requests.post") as post:
+        with patch("requests.request") as request:
             answer = generate_answer(_make_config(), QUESTION, [])
-        post.assert_not_called()
+        request.assert_not_called()
         self.assertIn("No encontré", answer)
 
 

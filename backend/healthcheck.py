@@ -12,7 +12,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from .core.config import Config
 from .integrations.embeddings import embed
-from .integrations.llm import chat_completion
+from .integrations.litellm.chat import chat_completion
 
 
 def check_postgres(username: str = "tutoria_worker") -> None:
