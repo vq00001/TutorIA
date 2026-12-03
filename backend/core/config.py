@@ -49,8 +49,8 @@ class Config:
     limit_query: int = 4
     similarity_threshold: float = 0.5
     retrieval_limit: int = 4
-    gateway_url: str = "http://localhost:4000"
-    gateway_api_key: str = ""
+    litellm_url: str = "http://localhost:4000"
+    litellm_master_key: str = ""
     model_llm_revision: str = "unspecified"
 
     @classmethod
@@ -72,8 +72,8 @@ class Config:
             limit_query=int(os.getenv("LIMIT_QUERY", "4")),
             similarity_threshold=float(os.getenv("SIMILARITY_THRESHOLD", "0.3")),
             retrieval_limit=int(os.getenv("RETRIEVAL_LIMIT", os.getenv("LIMIT_QUERY", "4"))),
-            gateway_url=os.getenv("AI_GATEWAY_URL", f"http://localhost:{litellm_port}").rstrip("/"),
-            gateway_api_key=os.getenv("AI_GATEWAY_API_KEY", ""),
+            litellm_url=os.getenv("LITELLM_URL", f"http://localhost:{litellm_port}").rstrip("/"),
+            litellm_master_key=os.getenv("LITELLM_MASTER_KEY", ""),
             model_llm_revision=os.getenv("MODEL_LLM_REVISION", "unspecified"),
         )
 

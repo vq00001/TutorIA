@@ -1,5 +1,7 @@
 from typing import Any
 
+import requests
+
 from .client import client as client_litellm
 from .models import info_models
 
@@ -41,11 +43,28 @@ def set_fallbacks(
 
 def get_fallbacks(model: str, fallback_type: str = "general") -> list[str]:
     """Obtiene los modelos de respaldo para un modelo específico en LiteLLM."""
-    response = client_litellm.requests(
-        method="GET",
-        endpoint=f"/fallback/{model}",
-        params={"fallback_type": fallback_type},
-    )
+    try:
+        response = client_litellm.requests(
+            method="GET",
+            endpoint=f"/fallback/{model}",
+            params={"fallback_type": fallback_type},
+        )
+    except requests.HTTPError as error:
+        error_response = error.response
+        if error_response is None or error_response.status_code != 404:
+            raise
+
+        try:
+            error_body = error_response.json()
+        except ValueError:
+            raise error
+
+        detail = error_body.get("detail") if isinstance(error_body, dict) else None
+        error_message = detail.get("error") if isinstance(detail, dict) else None
+        if error_message == f"No {fallback_type} fallbacks configured for model '{model}'":
+            return []
+
+        raise
 
     fallback_models = response.json().get("fallback_models", [])
 

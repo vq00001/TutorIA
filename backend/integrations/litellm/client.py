@@ -6,10 +6,10 @@ from backend.core.config import Config
 
 class ClientLiteLLM:
     def __init__(self, config: Config):
-        self.base_url = config.gateway_url.rstrip("/")
+        self.base_url = config.litellm_url.rstrip("/")
         self.headers = {"Content-Type": "application/json"}
-        if config.gateway_api_key:
-            self.headers["Authorization"] = f"Bearer {config.gateway_api_key}"
+        if config.litellm_master_key:
+            self.headers["Authorization"] = f"Bearer {config.litellm_master_key}"
 
     def _validate_method(self, method: str) -> None:
         valid_methods = {"GET", "POST", "PUT", "DELETE", "PATCH"}

@@ -30,6 +30,8 @@ import requests
 from backend.core.config import Config
 from backend.integrations.litellm.chat import generate_answer
 from backend.integrations.litellm.client import client as client_litellm
+from backend.integrations.litellm.fallbacks import get_fallbacks
+from backend.integrations.litellm.spend import get_model_token_usage
 
 DOCUMENTS = [{"filename": "notas.md", "text": "La capital de Chile es Santiago."}]
 QUESTION = "¿Cuál es la capital de Chile?"
@@ -127,14 +129,102 @@ class TestGatewayRouting(unittest.TestCase):
         self.assertIn("No encontré", answer)
 
 
+class TestFallbacks(unittest.TestCase):
+    def test_get_fallbacks_returns_empty_when_none_are_configured(self):
+        response = MagicMock()
+        response.status_code = 404
+        response.json.return_value = {
+            "detail": {"error": "No general fallbacks configured for model 'local-llama'"}
+        }
+        error = requests.HTTPError(response=response)
+
+        with patch(
+            "backend.integrations.litellm.fallbacks.client_litellm.requests",
+            side_effect=error,
+        ):
+            self.assertEqual(get_fallbacks("local-llama"), [])
+
+    def test_get_fallbacks_propagates_other_http_errors(self):
+        for status_code, body in (
+            (404, {"detail": {"error": "Model not found"}}),
+            (500, {"detail": {"error": "Internal server error"}}),
+        ):
+            with self.subTest(status_code=status_code):
+                response = MagicMock()
+                response.status_code = status_code
+                response.json.return_value = body
+                error = requests.HTTPError(response=response)
+
+                with (
+                    patch(
+                        "backend.integrations.litellm.fallbacks.client_litellm.requests",
+                        side_effect=error,
+                    ),
+                    self.assertRaises(requests.HTTPError) as raised,
+                ):
+                    get_fallbacks("local-llama")
+
+                self.assertIs(raised.exception, error)
+
+
+class TestSpend(unittest.TestCase):
+    def test_usage_sums_all_pages_for_model_group(self):
+        first_page = _fake_response(
+            {
+                "data": [
+                    {"prompt_tokens": 10, "completion_tokens": 20, "total_tokens": 30},
+                ],
+                "total_pages": 2,
+                "total_is_capped": False,
+            }
+        )
+        second_page = _fake_response(
+            {
+                "data": [
+                    {"prompt_tokens": 4, "completion_tokens": 6, "total_tokens": 10},
+                ],
+                "total_pages": 2,
+                "total_is_capped": False,
+            }
+        )
+
+        with patch(
+            "backend.integrations.litellm.spend.client_litellm.requests",
+            side_effect=(first_page, second_page),
+        ) as request:
+            result = get_model_token_usage(
+                "local-llama",
+                "2026-11-26",
+                "2026-12-04",
+                params={"page_size": 1},
+            )
+
+        self.assertEqual(
+            result,
+            {
+                "model": "local-llama",
+                "start_date": "2026-11-26",
+                "end_date": "2026-12-04",
+                "request_count": 2,
+                "prompt_tokens": 14,
+                "completion_tokens": 26,
+                "total_tokens": 40,
+            },
+        )
+        self.assertEqual(request.call_count, 2)
+        self.assertEqual(request.call_args_list[0].kwargs["params"]["model_group"], "local-llama")
+        self.assertEqual(request.call_args_list[0].kwargs["params"]["page"], 1)
+        self.assertEqual(request.call_args_list[1].kwargs["params"]["page"], 2)
+
+
 class TestGatewayLive(unittest.TestCase):
     """Pruebas contra el gateway real. Se omiten si no está disponible."""
 
     @classmethod
     def setUpClass(cls):
         cls.config = Config.from_env()
-        cls.base = cls.config.gateway_url
-        cls.auth = {"Authorization": f"Bearer {cls.config.gateway_api_key}"}
+        cls.base = cls.config.litellm_url
+        cls.auth = {"Authorization": f"Bearer {cls.config.litellm_master_key}"}
         try:
             requests.get(f"{cls.base}/health/liveliness", timeout=5).raise_for_status()
         except requests.RequestException as exc:
