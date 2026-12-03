@@ -1,4 +1,4 @@
-import { useState, type SubmitEvent } from 'react'
+import { useEffect, useRef, useState, type SubmitEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { PageHeading } from '../components/ui/PageHeading'
 import { useAppData } from '../contexts/AppDataContext'
@@ -17,7 +17,7 @@ interface PendingMaterial {
 }
 
 export function CreateCoursePage() {
-  const { addCourse, addMaterials } = useAppData()
+  const { addCourse } = useAppData()
   const navigate = useNavigate()
 
   const [name, setName] = useState('')
@@ -31,6 +31,13 @@ export function CreateCoursePage() {
 
   const [notice, setNotice] = useState('')
   const [loading, setLoading] = useState(false)
+  const mounted = useRef(false)
+  const submitting = useRef(false)
+
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
 
   // Add selected files to temporary state.
   function handleFiles(files: File[]) {
@@ -66,11 +73,13 @@ export function CreateCoursePage() {
   async function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
 
+    if (submitting.current) return
     if (!name.trim()) {
       setNotice('Completa todos los campos obligatorios.')
       return
     }
 
+    submitting.current = true
     try {
       setLoading(true)
       setNotice('')
@@ -79,21 +88,16 @@ export function CreateCoursePage() {
         name: name.trim(),
         description: description.trim(),
         objectives: objectives.trim(),
-      })
+      }, holdedMaterials.map((material) => material.file))
 
-      if (holdedMaterials.length > 0) {
-        const filesToUpload = holdedMaterials.map(
-          (material) => material.file
-        )
-
-        await addMaterials(course.id, filesToUpload)
+      if (mounted.current) navigate(`/cursos/${course.id}`)
+    } catch (error) {
+      if (mounted.current) {
+        setNotice(error instanceof Error ? error.message : 'No se pudo crear el curso. Inténtalo nuevamente.')
       }
-
-      navigate(`/cursos/${course.id}`)
-    } catch {
-      setNotice('No se pudo crear el curso. Inténtalo nuevamente.')
     } finally {
-      setLoading(false)
+      submitting.current = false
+      if (mounted.current) setLoading(false)
     }
   }
 
@@ -160,15 +164,21 @@ export function CreateCoursePage() {
               </div>
             </section>
 
-            {notice && (
+            {loading && (
               <p className="upload-notice" role="status">
+                Estamos procesando los materiales. Puedes volver a tus cursos y seguir usando TutorIA; el curso aparecerá cuando estén listos.
+              </p>
+            )}
+
+            {notice && (
+              <p className="upload-notice" role="alert">
                 {notice}
               </p>
             )}
 
             <div className="course-form-actions">
               <Link className="course-cancel" to="/">
-                Cancelar
+                {loading ? 'Volver a mis cursos' : 'Cancelar'}
               </Link>
 
               <button type="submit" disabled={loading}>

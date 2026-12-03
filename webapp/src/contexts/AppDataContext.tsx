@@ -5,6 +5,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react'
@@ -14,7 +15,8 @@ import {
   type TutorIADataApi,
 } from '../services/databaseApi'
 import { prepareChatAttachments } from '../services/documentApi'
-import { sendPrompt as requestPrompt, waitForAssistant } from '../services/llmApi'
+import { sendPrompt as requestPrompt, uploadPromptFiles, waitForAssistant } from '../services/llmApi'
+import { prepareCourseMaterials } from '../services/courseMaterials'
 
 import type {
   ChatMessage,
@@ -47,7 +49,7 @@ interface AppDataContextValue {
 
   sendPrompt: (courseId: string, content: string, files?: File[]) => Promise<void>
 
-  addCourse: (course: NewCourse) => Promise<Course>
+  addCourse: (course: NewCourse, files?: File[]) => Promise<Course>
   addMaterials: (courseId: string, files: File[]) => Promise<MaterialFile[]>
   removeMaterial: (courseId: string, materialId: string) => Promise<void>
   refreshMaterials: (courseId: string) => Promise<void>
@@ -110,6 +112,24 @@ export function AppDataProvider({
 
   const [loadError, setLoadError] = useState<string | null>(null)
   const [conversationByCourse, setConversationByCourse] = useState<Record<string, string>>({})
+
+  const courseCleanup = useRef({
+    pendingCleanup: new Set<string>(),
+    cleanupInFlight: new Map<string, Promise<void>>(),
+  })
+
+  const cleanupCourse = useCallback((courseId: string) => {
+    const creation = courseCleanup.current
+    const inFlight = creation.cleanupInFlight.get(courseId)
+    if (inFlight) return inFlight
+
+    const cleanup = Promise.resolve()
+      .then(() => api.deleteCourse(courseId))
+      .then(() => { creation.pendingCleanup.delete(courseId) })
+      .finally(() => { creation.cleanupInFlight.delete(courseId) })
+    creation.cleanupInFlight.set(courseId, cleanup)
+    return cleanup
+  }, [api])
 
   // Initial data loading
 
@@ -329,15 +349,40 @@ export function AppDataProvider({
   )
 
   // Course creation
-  const addCourse = useCallback(async (input: NewCourse) => {
-    const response = await api.createCourse(input)
-    const course = response.data
-    setCourses((current) => [course, ...current])
-    setMaterialsByCourse((current) => ({ ...current, [course.id]: [] }))
-    setMessagesByCourse((current) => ({ ...current, [course.id]: [] }))
-    setGraphsByCourse((current) => ({ ...current, [course.id]: { nodes: [], edges: [] } }))
-    return course
-  }, [api])
+  const addCourse = useCallback(async (input: NewCourse, files: File[] = []) => {
+    const creation = courseCleanup.current
+    let createdCourse: Course | null = null
+    try {
+      // Resuelve compensaciones fallidas sin bloquear otras ingestas activas.
+      for (const pendingId of [...creation.pendingCleanup]) {
+        await cleanupCourse(pendingId)
+      }
+
+      const course = (await api.createCourse(input)).data
+      createdCourse = course
+      const materials = await prepareCourseMaterials(api, course.id, files)
+
+      // Publica el curso solo cuando todos sus materiales están listos.
+      setMaterialsByCourse((current) => ({ ...current, [course.id]: materials.map(adaptMaterial) }))
+      setMessagesByCourse((current) => ({ ...current, [course.id]: [] }))
+      setGraphsByCourse((current) => ({ ...current, [course.id]: { nodes: [], edges: [] } }))
+      setCourses((current) => [course, ...current])
+      return course
+    } catch (error) {
+      if (createdCourse) {
+        creation.pendingCleanup.add(createdCourse.id)
+        try {
+          await cleanupCourse(createdCourse.id)
+        } catch {
+          const reason = error instanceof Error ? error.message : 'No se pudo preparar el curso.'
+          throw new Error(
+            `${reason} No se pudo retirar el curso ${createdCourse.id}. Vuelve a intentar para completar su eliminación.`,
+          )
+        }
+      }
+      throw error
+    }
+  }, [api, cleanupCourse])
 
   // Context value
 

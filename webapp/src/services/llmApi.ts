@@ -1,6 +1,7 @@
 import type { JsonApiResponse, MessageDto } from '../types'
 import { authorizedFetch } from './authApi'
 import { responseError } from './utils'
+import { iterateConversationMessagePages } from './conversationApi'
 
 interface AskRequest {
   question: string
@@ -20,6 +21,26 @@ interface JobResponse {
 
 interface HistoryResponse {
   messages: MessageDto[]
+}
+
+export async function uploadPromptFiles(courseId: string, files: File[]) {
+  if (files.length === 0) return
+
+  const form = new FormData()
+  files.forEach((file) => form.append('files', file))
+
+  const response = await authorizedFetch(
+    `/api/v1/courses/${toApiCourseId(courseId)}/documents`,
+    {
+      method: 'POST',
+      headers: { 'Idempotency-Key': crypto.randomUUID() },
+      body: form,
+    },
+  )
+
+  if (!response.ok) {
+    throw new Error(await responseError(response, 'No se pudieron subir los archivos.'))
+  }
 }
 
 export async function sendPrompt(
@@ -67,16 +88,15 @@ export async function waitForAssistant(
     const job = (await jobResponse.json()) as JobResponse
     if (job.data.state === 'failed') throw new Error('El tutor no pudo generar una respuesta.')
     if (job.data.state === 'succeeded') {
-      const historyResponse = await authorizedFetch(
-        `/api/v1/courses/${toApiCourseId(courseId)}/conversations/${conversationId}`,
-      )
-      if (!historyResponse.ok) throw new Error(await responseError(historyResponse, 'No se pudo cargar la respuesta.'))
-      const history = (await historyResponse.json()) as HistoryResponse
-      const assistant = history.messages.find(
-        (message) => message.role === 'assistant' && message.inReplyTo === messageId,
-      )
-      if (!assistant) throw new Error('El tutor terminó el trabajo sin devolver una respuesta.')
-      return assistant
+      for await (const messages of iterateConversationMessagePages(
+        courseId, conversationId, 'No se pudo cargar la respuesta.',
+      )) {
+        const assistant = messages.find(
+          (message) => message.role === 'assistant' && message.inReplyTo === messageId,
+        )
+        if (assistant) return assistant
+      }
+      throw new Error('El tutor terminó el trabajo sin devolver una respuesta.')
     }
     await new Promise((resolve) => setTimeout(resolve, 1000))
   }

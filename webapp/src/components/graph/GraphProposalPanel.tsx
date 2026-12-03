@@ -1,8 +1,12 @@
 import { useState, type FormEvent } from 'react'
-import { applyCourseGraph, previewCourseGraph, type GraphProposal } from '../../services/databaseApi'
+import { applyCourseGraph, previewCourseGraph, previewCourseGraphPdf, type GraphProposal } from '../../services/databaseApi'
+
+type GraphSource = { title: string; text: string; pdf?: File }
+const MAX_TEXT_BYTES = 800_000
+const MAX_PDF_BYTES = 20 * 1024 * 1024
 
 export function GraphProposalPanel({ courseId }: { courseId: string }) {
-  const [source, setSource] = useState<{ title: string; text: string } | null>(null)
+  const [source, setSource] = useState<GraphSource | null>(null)
   const [target, setTarget] = useState('')
   const [proposal, setProposal] = useState<GraphProposal | null>(null)
   const [busy, setBusy] = useState(false)
@@ -11,13 +15,16 @@ export function GraphProposalPanel({ courseId }: { courseId: string }) {
   async function generate(event: FormEvent) {
     event.preventDefault()
     if (!source) return
-    if (!source.text.trim() || source.text.length > 200_000) {
+    if (!source.pdf && (!source.text.trim() || source.text.length > 200_000)) {
       setError('El texto debe contener entre 1 y 200 000 caracteres.')
       return
     }
     setBusy(true); setError(''); setProposal(null)
     try {
-      setProposal(await previewCourseGraph(courseId, source.text, source.title, target ? Number(target) : null))
+      const targetConcepts = target ? Number(target) : null
+      setProposal(source.pdf
+        ? await previewCourseGraphPdf(courseId, source.pdf, targetConcepts)
+        : await previewCourseGraph(courseId, source.text, source.title, targetConcepts))
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'No se pudo generar el grafo.')
     } finally { setBusy(false) }
@@ -37,14 +44,22 @@ export function GraphProposalPanel({ courseId }: { courseId: string }) {
 
   return <section className="graph-proposal">
     <h2>Proponer grafo inicial</h2>
-    <p>Sube un archivo de texto o Markdown. Revisa los conceptos y relaciones antes de guardarlos en el curso.</p>
+    <p>Sube un PDF con texto extraíble, un archivo de texto o Markdown. Revisa los conceptos y relaciones antes de guardarlos en el curso.</p>
     <form onSubmit={(event) => { void generate(event) }}>
-      <label>Fuente (.txt o .md) <input type="file" accept=".txt,.md,text/plain,text/markdown" required onChange={(event) => {
+      <label>Fuente (.pdf, .txt o .md) <input type="file" accept=".pdf,.txt,.md,application/pdf,text/plain,text/markdown" required onChange={(event) => {
         const file = event.target.files?.[0]
         setProposal(null); setError(''); setSource(null)
         if (!file) return
-        if (!/\.(txt|md)$/i.test(file.name) || file.size > 800_000) {
-          setError('Elige un archivo .txt o .md de hasta 800 KB.')
+        if (/\.pdf$/i.test(file.name)) {
+          if (file.size > MAX_PDF_BYTES) {
+            setError('Elige un archivo PDF de hasta 20 MiB.')
+            return
+          }
+          setSource({ title: file.name, text: '', pdf: file })
+          return
+        }
+        if (!/\.(txt|md)$/i.test(file.name) || file.size > MAX_TEXT_BYTES) {
+          setError('Elige un archivo .txt o .md de hasta 800 KB, o un PDF de hasta 20 MiB.')
           return
         }
         void file.text().then((text) => setSource({ title: file.name, text }))

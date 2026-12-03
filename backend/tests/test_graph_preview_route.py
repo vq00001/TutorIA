@@ -2,11 +2,32 @@ from contextlib import contextmanager
 from types import SimpleNamespace
 from uuid import uuid4
 
+import pymupdf
 import requests
 from fastapi.testclient import TestClient
 
 from backend.api import app as http_api
 from backend.api.routes import graph_preview
+from backend.utilities.pdf_to_md import pdf_to_md
+
+
+def _pdf_with_text_and_large_image_page():
+    document = pymupdf.open()
+    text_page = document.new_page()
+    text_page.insert_text(
+        (72, 72),
+        "Este PDF sintético aporta texto seleccionable para proponer el grafo del curso.",
+    )
+    image_page = document.new_page(width=3456, height=2592)
+    pixmap = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 256, 192), 0)
+    pixmap.clear_with(255)
+    for y in range(0, 192, 24):
+        for x in range(0, 256, 32):
+            pixmap.set_pixel(x, y, (0, 0, 0))
+    image_page.insert_image(image_page.rect, pixmap=pixmap)
+    data = document.tobytes()
+    document.close()
+    return data
 
 
 def test_preview_requires_coordinator_and_closes_transaction_before_model(monkeypatch):
@@ -130,3 +151,60 @@ def test_preview_maps_model_failures_without_exposing_text(monkeypatch):
         response = client.post(url, json=body, headers=headers)
         assert response.status_code == expected_status
         assert "material privado" not in response.text
+
+
+def test_preview_accepts_pdf_and_passes_converted_text_to_graph_generator(monkeypatch):
+    course_id = uuid4()
+    token = "A" * 43
+
+    @contextmanager
+    def fake_transaction():
+        yield object()
+
+    monkeypatch.setattr(graph_preview, "transaction", fake_transaction)
+    monkeypatch.setattr(graph_preview, "get_session_user", lambda *_: uuid4())
+    monkeypatch.setattr(graph_preview, "set_user_context", lambda *_: None)
+    monkeypatch.setattr(
+        graph_preview,
+        "get_member_course",
+        lambda *_: SimpleNamespace(my_role="coordinator", status="active"),
+    )
+    monkeypatch.setattr(graph_preview.Config, "from_env", lambda: SimpleNamespace(model_llm="test"))
+
+    def fake_convert(data):
+        assert data.startswith(b"%PDF-")
+        return "Este texto convertido contiene texto seleccionable para proponer el grafo."
+
+    monkeypatch.setattr(pdf_to_md, "pdf_bytes_to_markdown", fake_convert)
+
+    def fake_generate(sources, _config, *, target_concepts, include_prerequisites, remaining):
+        assert sources[0].title == "apuntes.pdf"
+        assert "texto seleccionable" in sources[0].text
+        assert target_concepts == 5
+        assert include_prerequisites is True
+        assert remaining() > 0
+        return graph_preview.GraphPreview.model_validate(
+            {
+                "model": "test",
+                "inputs": [
+                    {"sourceId": "uploaded-pdf", "title": "apuntes.pdf", "fragmentCount": 1}
+                ],
+                "parameters": {"targetConcepts": 5, "includePrerequisites": True},
+                "stages": {"consolidation": "completed", "prerequisites": "completed"},
+                "nodes": [],
+                "edges": [],
+                "merges": [],
+            }
+        )
+
+    monkeypatch.setattr(graph_preview, "generate_graph_preview", fake_generate)
+    client = TestClient(http_api.app)
+    response = client.post(
+        f"/api/v1/courses/{course_id}/knowledge-graph/preview-pdf",
+        files={"file": ("apuntes.pdf", _pdf_with_text_and_large_image_page(), "application/pdf")},
+        data={"targetConcepts": "5"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["data"]["inputs"][0]["title"] == "apuntes.pdf"
