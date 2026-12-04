@@ -51,6 +51,8 @@ export interface NewCourse {
 
 export interface StudentProfile {
   id: string;
+  nickname: string;
+  email: string;
   displayName: string;
   role: string
 }

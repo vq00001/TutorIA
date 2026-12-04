@@ -15,9 +15,12 @@ const RoadmapPage = lazy(() => import('./pages/RoadmapPage').then((m) => ({ defa
 const ExamPage = lazy(() => import('./pages/ExamPage').then((m) => ({ default: m.ExamPage })))
 const TakeExamPage = lazy(() => import('./pages/TakeExamPage').then((m) => ({ default: m.TakeExamPage })))
 
+const SettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })))
+
 export default function App() {
   return <AuthGate><AppDataProvider><AppShell><Suspense fallback={<div className="page-loading">Cargando módulo…</div>}><Routes>
     <Route path="/" element={<HomePage />} />
+    <Route path="/configuracion" element={<SettingsPage />} />
     <Route path="/cursos/:courseId" element={<CoursePage />} />
     <Route path="/cursos/:courseId/chat" element={<ChatPage />} />
     <Route path="/cursos/crear" element={<CreateCoursePage />} />

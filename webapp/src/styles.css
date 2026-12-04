@@ -601,6 +601,7 @@ label select {
   font-weight: 700;
 }
 
+
 .mobile-menu,
 .mobile-scrim {
   display: none;
@@ -2513,17 +2514,15 @@ label select {
 
 .message-content.message-error { color: var(--red, #9e3427); }
 
-.logout-button {
-  border: 0;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--text-secondary, #77706c);
-  font: inherit;
-  cursor: pointer;
+/* Shared account dropdown */
+.user-menu {
+  position: relative;
+  min-width: 0;
 }
 
-.logout-button:hover { background: var(--surface-hover, #f1ece8); }
+.logout-button:hover { background: var(--surface-hover); 
+  border-color: var(--border-hover, #e7e1dd);
+}
 
 /* Study roadmap */
 .roadmap-page { max-width: 1200px; margin: 0 auto; padding: 6px 8px 34px; color: var(--text); }
@@ -2579,3 +2578,135 @@ label select {
 .lesson-session-notice { color:var(--text-muted); font-size:11px; }
 @media(max-width:700px) { .roadmap-header { align-items:flex-start; flex-direction:column; padding:18px; } .roadmap-progress-grid { grid-template-columns:1fr; } .roadmap-lesson-list > div { grid-template-columns:1fr; } .roadmap-viewport { min-height:270px; } }
 @media(max-width:440px) { .roadmap-diagram-card,.roadmap-progress-card,.roadmap-history { padding:15px; } .roadmap-diagram-heading { align-items:flex-start; flex-direction:column; } .roadmap-zoom-controls { align-self:flex-end; } .lesson-session-banner { align-items:flex-start; flex-direction:column; } }
+=======
+.user-menu--sidebar {
+  width: 100%;
+}
+
+.user-menu-trigger {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 5px;
+  border: 1px solid transparent;
+  border-radius: 100%;
+  background: transparent;
+  text-align: left;
+}
+
+.user-menu--sidebar .user-menu-trigger {
+  width: 100%;
+  padding: 7px;
+}
+
+.user-menu-trigger:hover,
+.user-menu-trigger[aria-expanded="true"] {
+  background: var(--surface-soft);
+  border-color: var(--border-strong);
+}
+
+.user-menu-trigger:focus-visible,
+.user-menu-item:focus-visible {
+  outline: 2px solid var(--mauve);
+  outline-offset: 2px;
+}
+
+.user-menu-identity {
+  flex: 1;
+  min-width: 0;
+}
+
+.user-menu-identity strong,
+.user-menu-identity small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.user-menu-chevron {
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+
+.user-menu-panel {
+  position: absolute;
+  z-index: 30;
+  width: 208px;
+  max-width: calc(100vw - 28px);
+  padding: 6px;
+  box-sizing: border-box;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.user-menu--topbar .user-menu-panel {
+  top: calc(100% + 8px);
+  right: 0;
+}
+
+.user-menu--sidebar .user-menu-panel {
+  bottom: calc(100% + 8px);
+  left: 0;
+  width: 100%;
+}
+
+.user-menu-heading {
+  padding: 8px 10px 10px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-strong);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.user-menu-account {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.user-menu-account-details {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.user-menu-account-details strong {
+  color: var(--text-strong);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.user-menu-account-details span {
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+.user-menu-item {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  font-size: 12px;
+}
+
+.user-menu-item:not(:disabled):hover {
+  background: color-mix(in srgb, var(--mauve) 12%, transparent);
+  color: var(--mauve);
+}
+
+.user-menu-item:disabled {
+  color: var(--text-muted);
+}

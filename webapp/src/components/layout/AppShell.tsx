@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useCallback, useState, type ReactNode } from 'react'
 import {
   BookOpen,
   ChevronRight,
@@ -16,9 +16,19 @@ import { useAppData } from '../../contexts/AppDataContext'
 import { logout } from '../../services/authApi'
 import { CHAT_HISTORY_LIMIT, startStudySession } from '../../services/databaseApi'
 import { getStudyConversationIds } from '../../services/studyConversations'
+import { UserMenu } from './UserMenu'
 
 export function AppShell({ children }: { children: ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false)
+  const [openUserMenu, setOpenUserMenu] = useState<'sidebar' | 'topbar' | null>(null)
+  const closeUserMenu = useCallback(() => setOpenUserMenu(null), [])
+  const toggleUserMenu = (placement: 'sidebar' | 'topbar') => {
+    setOpenUserMenu((current) => current === placement ? null : placement)
+  }
+  const handleLogout = () => {
+    closeUserMenu()
+    void logout()
+  }
   const location = useLocation()
   const navigate = useNavigate()
 
@@ -64,7 +74,10 @@ export function AppShell({ children }: { children: ReactNode }) {
     .join('')
     .toUpperCase()
 
-  const close = () => setMobileOpen(false)
+  const close = () => {
+    setMobileOpen(false)
+    closeUserMenu()
+  }
 
   async function startNewChat() {
     if (!selectedCourse) return
@@ -285,12 +298,9 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="sidebar-spacer" />
 
         <div className="sidebar-profile">
-          <div className="avatar">{initials || '·'}</div>
-
-          <div>
-            <strong>{name}</strong>
-            <small>{profile?.role}</small>
-          </div>
+          <UserMenu placement="sidebar" name={name} initials={initials} email={profile?.email} nickname={profile?.nickname} role={profile?.role}
+            open={openUserMenu === 'sidebar'} onToggle={() => toggleUserMenu('sidebar')}
+            onClose={closeUserMenu} onLogout={handleLogout} onSettings={close} />
         </div>
       </aside>
 
@@ -334,7 +344,9 @@ export function AppShell({ children }: { children: ReactNode }) {
               {theme === 'latte' ? '☾' : '☼'}
             </button>
 
-            <span className="avatar">{initials || '·'}</span>
+            <UserMenu placement="topbar" name={name} initials={initials} email={profile?.email} nickname={profile?.nickname}
+              open={openUserMenu === 'topbar'} onToggle={() => toggleUserMenu('topbar')}
+              onClose={closeUserMenu} onLogout={handleLogout} />
           </div>
         </header>
 

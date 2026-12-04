@@ -82,6 +82,7 @@ export async function applyCourseGraph(courseId: string, proposal: GraphProposal
 /** Adapter boundary between the UI DTOs and the backend API contract. */
 export interface TutorIADataApi {
   getStudentProfile(): Promise<JsonApiResponse<StudentProfile>>
+  updateStudentProfile(displayName: string): Promise<JsonApiResponse<StudentProfile>>
   getDashboardSummary(): Promise<JsonApiResponse<DashboardSummary>>
   getCourses(): Promise<JsonApiResponse<Course[]>>
   createCourse(course: NewCourse): Promise<JsonApiResponse<Course>>
@@ -97,6 +98,8 @@ export interface TutorIADataApi {
 
 interface ApiUser {
   id: string
+  nickname: string
+  email: string
   displayName: string
   role?: string
 }
@@ -187,7 +190,15 @@ export const databaseApi: TutorIADataApi = {
     const response = await request<JsonApiResponse<ApiUser>>(
       '/users/me', 'No se pudo obtener la información del usuario.',
     )
-    return { data: { id: response.data.id, displayName: response.data.displayName, role: response.data.role ?? 'member' } }
+    return { data: { ...response.data, role: response.data.role ?? 'member' } }
+  },
+
+  async updateStudentProfile(displayName) {
+    const response = await request<JsonApiResponse<ApiUser>>(
+      '/users/me', 'No se pudo actualizar el perfil.',
+      { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ displayName }) },
+    )
+    return { data: { ...response.data, role: response.data.role ?? 'member' } }
   },
 
   async getDashboardSummary() {
