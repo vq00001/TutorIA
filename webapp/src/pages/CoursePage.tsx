@@ -1,8 +1,8 @@
-import { useEffect, useState, type SubmitEvent } from 'react'
-import { ArrowLeft, ArrowRight, BookOpenCheck, Check, FileText, GraduationCap, MessageCircle, Network, Pencil, Settings, Trash2, Users, X } from 'lucide-react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { useState } from 'react'
+import { ArrowLeft, ArrowRight, BookOpenCheck, Check, FileText, GraduationCap, MessageCircle, Network, Pencil, Settings, Users } from 'lucide-react'
+import { Link, useParams } from 'react-router-dom'
 import { useAppData } from '../contexts/AppDataContext'
-import type { NewCourse } from '../types'
+import { CourseSettingsPanel } from '../components/courses/CourseSettingsPanel'
 import { CourseInvitationPanel } from '../components/courses/CourseInvitationPanel'
 
 const destinations = [
@@ -14,55 +14,15 @@ const destinations = [
 
 export function CoursePage() {
   const { courseId = '' } = useParams()
-  const navigate = useNavigate()
-  const { status, courses, graphsByCourse, loadError, updateCourse, removeCourse } = useAppData()
+  const { status, courses, graphsByCourse, loadError } = useAppData()
   const course = courses.find((item) => item.id === courseId)
-  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsCourseId, setSettingsCourseId] = useState<string | null>(null)
   const [shareCourseId, setShareCourseId] = useState<string | null>(null)
-  const [name, setName] = useState('')
-  const [description, setDescription] = useState('')
-  const [objectives, setObjectives] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [notice, setNotice] = useState('')
-  const [confirmDelete, setConfirmDelete] = useState(false)
-
-  useEffect(() => {
-    if (!course) return
-    setName(course.name)
-    setDescription(course.description ?? '')
-    setObjectives(course.objectives ?? '')
-  }, [course])
-
   if (status === 'loading') return <div className="page-loading">Cargando curso…</div>
   if (status === 'error') return <div className="load-error">No se pudo cargar el curso. {loadError}</div>
   if (!course) return <div className="load-error">Curso no encontrado. <Link to="/">Volver a mis cursos</Link></div>
 
   const graph = graphsByCourse[course.id]
-
-  async function handleSave(event: SubmitEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!name.trim()) { setNotice('El nombre del curso es obligatorio.'); return }
-    setBusy(true)
-    setNotice('')
-    try {
-      await updateCourse(courseId, { name: name.trim(), description: description.trim(), objectives: objectives.trim() })
-      setSettingsOpen(false)
-    } catch (error) {
-      setNotice(error instanceof Error ? error.message : 'No se pudieron guardar los cambios.')
-    } finally { setBusy(false) }
-  }
-
-  async function handleDelete() {
-    setBusy(true)
-    setNotice('')
-    try {
-      await removeCourse(courseId)
-      navigate('/', { replace: true })
-    } catch (error) {
-      setNotice(error instanceof Error ? error.message : 'No se pudo solicitar la eliminación del curso.')
-      setBusy(false)
-    }
-  }
 
   return (
     <section className="course-page">
@@ -73,7 +33,7 @@ export function CoursePage() {
           <span className={`course-emblem ${course.color}-emblem`}>{course.icon}</span>
           <div className="course-hero-actions">
             {course.myRole === 'coordinator' && <button className="course-settings-button" type="button" onClick={() => setShareCourseId(course.id)}><Users size={18} /><span>Compartir</span></button>}
-            <button className="course-settings-button" type="button" onClick={() => { setNotice(''); setSettingsOpen(true) }} aria-label="Editar parámetros del curso"><Settings size={18} /><span>Configuración</span></button>
+            {course.myRole === 'coordinator' && <button className="course-settings-button" type="button" onClick={() => setSettingsCourseId(course.id)} aria-label="Editar parámetros del curso"><Settings size={18} /><span>Configuración</span></button>}
           </div>
         </div>
         <span className="eyebrow">TU ESPACIO DE APRENDIZAJE</span>
@@ -91,26 +51,11 @@ export function CoursePage() {
           </Link>
         ))}
       </div>
-      <section className="course-objective-card"><div className="objective-card-icon"><Check size={17} /></div><div><span className="eyebrow">OBJETIVOS DEL CURSO</span><p>{course.objectives || 'Aún no has definido tus objetivos. Añádelos desde la configuración para tenerlos siempre presentes.'}</p></div><button type="button" onClick={() => setSettingsOpen(true)} aria-label="Editar objetivos"><Pencil size={15} /></button></section>
+      <section className="course-objective-card"><div className="objective-card-icon"><Check size={17} /></div><div><span className="eyebrow">OBJETIVOS DEL CURSO</span><p>{course.objectives || 'Aún no has definido tus objetivos. Añádelos desde la configuración para tenerlos siempre presentes.'}</p></div>{course.myRole === 'coordinator' && <button type="button" onClick={() => setSettingsCourseId(course.id)} aria-label="Editar objetivos"><Pencil size={15} /></button>}</section>
       {graph?.nodes.length ? <p className="course-graph-note">Tu mapa de conceptos ya tiene {graph.nodes.length} conceptos. <Link to={`/cursos/${course.id}/grafo`}>Explorarlo <ArrowRight size={13} /></Link></p> : null}
 
       {shareCourseId === course.id && course.myRole === 'coordinator' && <CourseInvitationPanel key={course.id} courseId={course.id} courseName={course.name} onClose={() => setShareCourseId(null)} />}
-      {settingsOpen && <div className="course-panel-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setSettingsOpen(false) }}>
-        <aside className="course-settings-panel" role="dialog" aria-modal="true" aria-labelledby="course-settings-title">
-          <div className="course-settings-header"><div><span className="eyebrow">PERSONALIZA TU ESPACIO</span><h2 id="course-settings-title">Configuración del curso</h2></div><button type="button" className="icon-button" onClick={() => setSettingsOpen(false)} aria-label="Cerrar configuración"><X size={19} /></button></div>
-          <p className="course-settings-intro">Actualiza la información que define este curso.</p>
-          <form onSubmit={handleSave}>
-            <div className="course-form">
-              <label className="course-field"><span>Nombre del curso <b>*</b></span><input autoFocus maxLength={100} required value={name} onChange={(event) => setName(event.target.value)} placeholder="Ej. Estructuras de Datos" /></label>
-              <label className="course-field"><span>Descripción</span><textarea rows={4} value={description} onChange={(event) => setDescription(event.target.value)} placeholder="¿De qué trata este curso?" /></label>
-              <label className="course-field"><span>Objetivos y alcance</span><textarea rows={5} value={objectives} onChange={(event) => setObjectives(event.target.value)} placeholder="¿Qué esperas aprender?" /></label>
-            </div>
-            {notice && <p className="course-settings-notice" role="alert">{notice}</p>}
-            <div className="course-settings-actions"><button type="button" className="course-cancel" onClick={() => setSettingsOpen(false)}>Cancelar</button><button type="submit" disabled={busy}>{busy ? 'Guardando…' : 'Guardar cambios'}</button></div>
-          </form>
-          {course.myRole === 'coordinator' && <div className="course-delete-area"><div><strong>Eliminar curso</strong><p>Se enviará una solicitud para eliminar este curso y sus datos.</p></div>{confirmDelete ? <div className="course-delete-confirm"><button type="button" className="course-cancel" onClick={() => setConfirmDelete(false)}>Cancelar</button><button type="button" className="course-delete-button" disabled={busy} onClick={() => void handleDelete()}><Trash2 size={14} /> Confirmar eliminación</button></div> : <button type="button" className="course-delete-button" onClick={() => setConfirmDelete(true)}><Trash2 size={14} /> Eliminar curso</button>}</div>}
-        </aside>
-      </div>}
+      {settingsCourseId === course.id && course.myRole === 'coordinator' && <CourseSettingsPanel key={course.id} course={course} onClose={() => setSettingsCourseId(null)} />}
     </section>
   )
 }

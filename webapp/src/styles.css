@@ -301,6 +301,83 @@ label select {
   flex-shrink: 0;
 }
 
+.course-nav-item {
+  position: relative;
+  min-width: 0;
+}
+
+.course-nav-item:has(.course-nav-more) > a {
+  padding-right: 38px;
+}
+
+.course-nav-item:hover > a,
+.course-nav-item.course-menu-open > a {
+  background: color-mix(in srgb, var(--mauve) 10%, transparent);
+}
+
+.course-nav-more {
+  position: absolute;
+  top: 50%;
+  right: 5px;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  opacity: 0;
+}
+
+.course-nav-item:hover .course-nav-more,
+.course-nav-item:focus-within .course-nav-more,
+.course-menu-open .course-nav-more {
+  opacity: 1;
+}
+
+.course-nav-more:hover {
+  background: var(--surface);
+  color: var(--mauve);
+}
+
+@media (hover: none), (pointer: coarse) {
+  .course-nav-more { opacity: 1; }
+}
+
+.course-nav-menu {
+  position: fixed;
+  z-index: 100;
+  width: 184px;
+  padding: 5px;
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.course-nav-menu button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 35px;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  text-align: left;
+  color: var(--text);
+  font-size: 12px;
+}
+
+.course-nav-menu button:hover,
+.course-nav-menu button:focus-visible {
+  background: color-mix(in srgb, var(--mauve) 12%, transparent);
+  color: var(--mauve);
+}
+
 .main-nav a,
 .course-nav a {
   display: flex;
