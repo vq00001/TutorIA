@@ -122,6 +122,7 @@ interface ApiDocument {
   name: string
   size: number
   uploadedAt: string
+  uploadedById: string
   status: 'queued' | 'processing' | 'ready' | 'failed'
 }
 
@@ -191,6 +192,7 @@ function asMaterial(document: ApiDocument): MaterialDto {
     name: document.name,
     size: document.size,
     addedAt: document.uploadedAt,
+    uploadedById: document.uploadedById,
     status: document.status,
   }
 }

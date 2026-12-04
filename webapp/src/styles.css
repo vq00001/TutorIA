@@ -2899,3 +2899,22 @@ label select {
   color: var(--text-muted);
   background: var(--mantle);
 }
+
+.shared-material-hint {
+  margin: 8px 0;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.composer .attachment-chips button {
+  margin-left: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.composer .attachment-chips button:hover {
+  color: var(--red);
+}

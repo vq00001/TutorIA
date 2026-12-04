@@ -62,6 +62,7 @@ export interface InvitationResult {
 export interface Course {
   id: string;
   myRole?: CourseRole;
+  status?: 'active' | 'archived';
   members?: CourseMember[];
   name: string;
   description?: string;
@@ -95,6 +96,7 @@ export interface MaterialFile {
   name: string
   size: number
   addedAt: Date
+  uploadedById: string
   status?: 'queued' | 'processing' | 'ready' | 'failed'
 }
 

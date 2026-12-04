@@ -249,6 +249,11 @@ export function AppDataProvider({
 
       try {
         await uploadPromptFiles(courseId, files)
+        if (files.length) {
+          void api.getCourseMaterials(courseId).then(({ data }) => {
+            setMaterialsByCourse((current) => ({ ...current, [courseId]: data.map(adaptMaterial) }))
+          }).catch(() => undefined)
+        }
         const response = await requestPrompt(courseId, content, conversationId ?? conversationByCourse[courseId])
         setConversationByCourse((current) => ({
           ...current,
@@ -354,7 +359,7 @@ export function AppDataProvider({
         ...current,
         [courseId]: [
           ...created,
-          ...(current[courseId] ?? []),
+          ...(current[courseId] ?? []).filter((item) => !created.some((newItem) => newItem.id === item.id)),
         ],
       }))
 
