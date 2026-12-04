@@ -22,11 +22,11 @@ def embed(config: Config, texts: list[str], batch_size: int = 32) -> list[list[f
         raise ValueError("No se pueden generar embeddings para texto vacío")
     vectors: list[list[float]] = []
     headers = {"Content-Type": "application/json"}
-    if config.gateway_api_key:
-        headers["Authorization"] = f"Bearer {config.gateway_api_key}"
+    if config.litellm_master_key:
+        headers["Authorization"] = f"Bearer {config.litellm_master_key}"
     for start in range(0, len(texts), batch_size):
         response = requests.post(
-            f"{config.gateway_url}/v1/embeddings",
+            f"{config.litellm_url}/v1/embeddings",
             headers=headers,
             json={
                 "model": "embeddings",

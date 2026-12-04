@@ -2,7 +2,7 @@
 
 Este paquete contiene los adaptadores del backend para el gateway LiteLLM:
 
-- [`client.py`](./client.py): cliente compartido; centraliza las peticiones HTTP y toma la URL y la clave de `AI_GATEWAY_URL` y `AI_GATEWAY_API_KEY`.
+- [`client.py`](./client.py): cliente compartido; centraliza las peticiones HTTP y toma la URL y la clave de `LITELLM_URL` y `LITELLM_MASTER_KEY`.
 - [`chat.py`](./chat.py): chat completions y generación de respuestas RAG.
 - [`models.py`](./models.py): consulta y administración de modelos dinámicos.
 - [`fallbacks.py`](./fallbacks.py): consulta y administración de modelos de respaldo.
