@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, ArrowRight, BookOpen, CheckCircle2, Clock3, Minus, Plus, RotateCcw } from 'lucide-react'
+import { ArrowLeft, ArrowRight, BookOpen, CheckCircle2, Clock3, Minus, Plus, RotateCcw, RefreshCw, X } from 'lucide-react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import mermaid from 'mermaid'
 import { useAppData } from '../contexts/AppDataContext'
 import { listStudySessions, startStudySession, type StudySession } from '../services/databaseApi'
 import type { GraphologyExport } from '../types'
+import { GraphProposalPanel } from '../components/graph/GraphProposalPanel'
+
 
 function conceptsFromGraph(graph?: GraphologyExport) {
   if (!graph?.nodes.length) return []
@@ -21,13 +23,14 @@ function safeId(value: string) { return `concept_${value.replace(/[^a-zA-Z0-9_]/
 export function RoadmapPage() {
   const { courseId = '' } = useParams()
   const navigate = useNavigate()
-  const { status, courses, graphsByCourse, loadError } = useAppData()
+  const { status, courses, graphsByCourse, materialsByCourse, refreshGraph, loadError } = useAppData()
   const course = courses.find((item) => item.id === courseId)
   const nodes = useMemo(() => conceptsFromGraph(course ? graphsByCourse[course.id] : undefined), [course, graphsByCourse])
   const [sessions, setSessions] = useState<StudySession[]>([])
   const [lastTopic, setLastTopic] = useState('')
   const [sessionError, setSessionError] = useState('')
   const [starting, setStarting] = useState(false)
+  const [graphFormOpen, setGraphFormOpen] = useState(false)
   const [zoom, setZoom] = useState(1)
   const [offset, setOffset] = useState({ x: 0, y: 0 })
   const [dragging, setDragging] = useState(false)
@@ -109,20 +112,371 @@ export function RoadmapPage() {
     } finally { setStarting(false) }
   }
 
-  return <section className="roadmap-page">
-    <div className="page-breadcrumb"><Link to={`/cursos/${course.id}`}><ArrowLeft size={14} /> {course.name}</Link><span>/</span><span>Plan de estudio</span></div>
-    <header className="roadmap-header"><div><span className="eyebrow">TU RUTA DE APRENDIZAJE</span><h1>Plan de estudio</h1><p>{course.name} · Explora los temas y selecciona una clase para estudiar con TutorIA.</p></div><Link to={`/cursos/${course.id}`}>Volver al curso <ArrowRight size={15} /></Link></header>
-    <section className="roadmap-diagram-card" aria-label="Diagrama del plan de estudio">
-      <div className="roadmap-diagram-heading"><div><h2>Tu mapa de clases</h2><p>Arrastra para moverte y usa los controles para acercar o alejar.</p></div><div className="roadmap-zoom-controls"><button type="button" aria-label="Alejar" onClick={() => setZoom((value) => Math.max(.55, value - .15))}><Minus size={16} /></button><span>{Math.round(zoom * 100)}%</span><button type="button" aria-label="Acercar" onClick={() => setZoom((value) => Math.min(2, value + .15))}><Plus size={16} /></button><button type="button" aria-label="Restablecer vista" onClick={() => { setZoom(1); setOffset({ x: 0, y: 0 }) }}><RotateCcw size={15} /></button></div></div>
-      {nodes.length ? <div className={`roadmap-viewport ${dragging ? 'is-dragging' : ''}`} ref={viewportRef} onPointerDown={(event) => { if (event.button !== 0) return; setDragging(true); dragOrigin.current = { x: event.clientX - offset.x, y: event.clientY - offset.y }; event.currentTarget.setPointerCapture(event.pointerId) }} onPointerMove={(event) => { if (dragging) setOffset({ x: event.clientX - dragOrigin.current.x, y: event.clientY - dragOrigin.current.y }) }} onPointerUp={() => setDragging(false)} onPointerCancel={() => setDragging(false)} onWheel={(event) => { if (event.ctrlKey || event.metaKey) { event.preventDefault(); setZoom((value) => Math.min(2, Math.max(.55, value + (event.deltaY < 0 ? .08 : -.08)))) } }}>
-        <div className="roadmap-mermaid" ref={diagramRef} style={{ transform: `translate(${offset.x}px, ${offset.y}px) scale(${zoom})` }} />
-      </div> : <div className="roadmap-empty"><BookOpen size={22} /><strong>Tu plan todavía no tiene temas</strong><span>Cuando el curso tenga un mapa de conceptos, aquí aparecerá la ruta de clases.</span></div>}
-      {nodes.length > 0 && <div className="roadmap-lesson-list"><h3>Selecciona una clase</h3><div>{nodes.map((node, index) => <button type="button" key={node.key} disabled={starting} onClick={() => void openLesson(node.title)}><span className="roadmap-lesson-number">{index + 1}</span><span><strong>{node.title}</strong>{node.description && <small>{node.description}</small>}</span><ArrowRight size={16} /></button>)}</div></div>}
+
+
+  return (
+    <section className="roadmap-page">
+      {/* Navegación */}
+      <div className="page-breadcrumb">
+        <Link to={`/cursos/${course.id}`}>
+          <ArrowLeft size={14} /> {course.name}
+        </Link>
+        <span>/</span>
+        <span>Plan de estudio</span>
+      </div>
+
+      {/* Encabezado */}
+      <header className="roadmap-header">
+        <div>
+          <span className="eyebrow">TU RUTA DE APRENDIZAJE</span>
+          <h1>Plan de estudio</h1>
+          <p>
+            {course.name} · Explora los temas y selecciona una clase para
+            estudiar con TutorIA.
+          </p>
+        </div>
+
+        <Link to={`/cursos/${course.id}`}>
+          Volver al curso <ArrowRight size={15} />
+        </Link>
+      </header>
+
+      {/* Diagrama del plan de estudio */}
+      <section
+        className="roadmap-diagram-card"
+        aria-label="Diagrama del plan de estudio"
+      >
+        <div className="roadmap-diagram-heading">
+          <div>
+            <h2>Tu mapa de clases</h2>
+            <p>Arrastra para moverte y usa los controles para acercar o alejar.</p>
+          </div>
+
+          {/* Controles de zoom */}
+          <div className="roadmap-zoom-controls">
+            {course.myRole === 'coordinator' && (
+              <button
+                type="button"
+                aria-label={nodes.length ? 'Recalcular conceptos' : 'Crear conceptos'}
+                onClick={() => setGraphFormOpen(true)}
+              >
+                <RefreshCw size={15} />
+              </button>
+            )}
+
+            <button
+              type="button"
+              aria-label="Alejar"
+              onClick={() => setZoom((value) => Math.max(.55, value - .15))}
+            >
+              <Minus size={16} />
+            </button>
+
+            <span>{Math.round(zoom * 100)}%</span>
+
+            <button
+              type="button"
+              aria-label="Acercar"
+              onClick={() => setZoom((value) => Math.min(2, value + .15))}
+            >
+              <Plus size={16} />
+            </button>
+
+            <button
+              type="button"
+              aria-label="Restablecer vista"
+              onClick={() => {
+                setZoom(1)
+                setOffset({ x: 0, y: 0 })
+              }}
+            >
+              <RotateCcw size={15} />
+            </button>
+          </div>
+        </div>
+
+        {/* Área interactiva del diagrama */}
+        {nodes.length ? (
+          <div
+            className={`roadmap-viewport ${dragging ? 'is-dragging' : ''}`}
+            ref={viewportRef}
+            onPointerDown={(event) => {
+              if (event.button !== 0) return
+
+              setDragging(true)
+
+              dragOrigin.current = {
+                x: event.clientX - offset.x,
+                y: event.clientY - offset.y,
+              }
+
+              event.currentTarget.setPointerCapture(event.pointerId)
+            }}
+            onPointerMove={(event) => {
+              if (dragging) {
+                setOffset({
+                  x: event.clientX - dragOrigin.current.x,
+                  y: event.clientY - dragOrigin.current.y,
+                })
+              }
+            }}
+            onPointerUp={() => setDragging(false)}
+            onPointerCancel={() => setDragging(false)}
+            onWheel={(event) => {
+              if (event.ctrlKey || event.metaKey) {
+                event.preventDefault()
+
+                setZoom((value) =>
+                  Math.min(
+                    2,
+                    Math.max(
+                      .55,
+                      value + (event.deltaY < 0 ? .08 : -.08),
+                    ),
+                  ),
+                )
+              }
+            }}
+          >
+            <div
+              className="roadmap-mermaid"
+              ref={diagramRef}
+              style={{
+                transform: `translate(${offset.x}px, ${offset.y}px) scale(${zoom})`,
+              }}
+            />
+          </div>
+        ) : (
+          /* Estado vacío */
+          <div className="roadmap-empty">
+            <BookOpen size={22} />
+            <strong>Tu plan todavía no tiene temas</strong>
+            <span>
+              Genera conceptos desde los materiales del curso para crear el mapa.
+            </span>
+
+            {course.myRole === 'coordinator' && (
+              <button
+                className="primary-button"
+                type="button"
+                onClick={() => setGraphFormOpen(true)}
+              >
+                Crear conceptos
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Lista de clases */}
+        {nodes.length > 0 && (
+          <div className="roadmap-lesson-list">
+            <h3>Selecciona una clase</h3>
+
+            <div>
+              {nodes.map((node, index) => (
+                <button
+                  type="button"
+                  key={node.key}
+                  disabled={starting}
+                  onClick={() => void openLesson(node.title)}
+                >
+                  <span className="roadmap-lesson-number">{index + 1}</span>
+
+                  <span>
+                    <strong>{node.title}</strong>
+
+                    {node.description && (
+                      <small>{node.description}</small>
+                    )}
+                  </span>
+
+                  <ArrowRight size={16} />
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* Mensaje de error */}
+      {sessionError && (
+        <p className="roadmap-error" role="alert">
+          {sessionError}
+        </p>
+      )}
+
+      {/* Progreso y continuidad del estudio */}
+      <section className="roadmap-progress-grid">
+        <article className="roadmap-progress-card roadmap-continue-card">
+          <span className="eyebrow">RETOMA DONDE QUEDASTE</span>
+
+          <h2>
+            {lastSession ? 'Tu última sesión' : 'Tu primera clase te espera'}
+          </h2>
+
+          <p>
+            {lastSession
+              ? `${lastTopic ? `${lastTopic} · ` : ''}${dateLabel(lastSession.startedAt)} · ${Math.round(lastSession.activeSeconds / 60)} min de estudio`
+              : 'Elige un tema del mapa y empieza a aprender a tu ritmo.'}
+          </p>
+
+          <button
+            className="primary-button"
+            type="button"
+            disabled={starting || !nodes.length}
+            onClick={() =>
+              void openLesson(
+                lastTopic || nodes[0]?.title || course.nextTopic,
+              )
+            }
+          >
+            {starting
+              ? 'Abriendo clase…'
+              : lastTopic
+                ? 'Volver a la última clase'
+                : 'Ir a la siguiente clase'}
+
+            <ArrowRight size={15} />
+          </button>
+        </article>
+
+        {/* Estadísticas de progreso */}
+        <article className="roadmap-progress-card">
+          <span className="eyebrow">TU PROGRESO</span>
+
+          <div className="roadmap-progress-stats">
+            <div>
+              <strong>{completedCount}</strong>
+              <span>clases completadas</span>
+            </div>
+
+            <div>
+              <strong>{nodes.length}</strong>
+              <span>clases en el plan</span>
+            </div>
+          </div>
+
+          <div className="roadmap-progress-track">
+            <i
+              style={{
+                width: `${nodes.length ? Math.min(100, completedCount / nodes.length * 100) : 0}%`,
+              }}
+            />
+          </div>
+        </article>
+      </section>
+
+      {/* Historial de clases */}
+      <section className="roadmap-history">
+        <div className="roadmap-section-title">
+          <div>
+            <span className="eyebrow">HISTORIAL</span>
+            <h2>Clases anteriores</h2>
+          </div>
+
+          <span>{completedCount} completadas</span>
+        </div>
+
+        {sessionError ? (
+          <p className="roadmap-muted">
+            No se pudo recuperar el historial. {sessionError}
+          </p>
+        ) : orderedSessions.length ? (
+          <ol>
+            {orderedSessions.map((session) => {
+              const topic = localStorage.getItem(
+                `tutoria-study-topic:${course.id}:${session.id}`,
+              )
+
+              return (
+                <li key={session.id}>
+                  <span className="roadmap-history-icon">
+                    {session.endedAt ? (
+                      <CheckCircle2 size={17} />
+                    ) : (
+                      <Clock3 size={17} />
+                    )}
+                  </span>
+
+                  <div>
+                    <strong>
+                      {topic
+                        ? `Clase: ${topic}`
+                        : session.endedAt
+                          ? 'Sesión completada'
+                          : 'Sesión en curso'}
+                    </strong>
+
+                    <small>
+                      {dateLabel(session.startedAt)} ·{' '}
+                      {Math.round(session.activeSeconds / 60)} min activos
+                    </small>
+                  </div>
+
+                  {session.endedAt ? (
+                    <span className="roadmap-complete-label">
+                      Completada
+                    </span>
+                  ) : (
+                    <Link
+                      to={`/cursos/${course.id}/chat${topic ? `?lesson=${encodeURIComponent(topic)}&` : '?'}studySession=${session.id}`}
+                    >
+                      Continuar
+                    </Link>
+                  )}
+                </li>
+              )
+            })}
+          </ol>
+        ) : (
+          <p className="roadmap-muted">
+            Todavía no has tomado clases. Tu progreso aparecerá aquí.
+          </p>
+        )}
+      </section>
+
+      {/* Modal de creación o actualización del grafo */}
+      {graphFormOpen && (
+        <div
+          className="graph-modal-backdrop"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) {
+              setGraphFormOpen(false)
+            }
+          }}
+        >
+          <section
+            className="graph-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="graph-modal-title"
+          >
+            <button
+              className="graph-modal-close"
+              type="button"
+              aria-label="Cerrar"
+              onClick={() => setGraphFormOpen(false)}
+            >
+              <X size={18} />
+            </button>
+
+            <h2 id="graph-modal-title">
+              {nodes.length ? 'Recalcular conceptos' : 'Crear conceptos'}
+            </h2>
+
+            <GraphProposalPanel
+              courseId={course.id}
+              materials={materialsByCourse[course.id] ?? []}
+              onApplied={() => {
+                void refreshGraph(course.id).then(() =>
+                  setGraphFormOpen(false),
+                )
+              }}
+            />
+          </section>
+        </div>
+      )}
     </section>
-    {sessionError && <p className="roadmap-error" role="alert">{sessionError}</p>}
-    <section className="roadmap-progress-grid"><article className="roadmap-progress-card roadmap-continue-card"><span className="eyebrow">RETOMA DONDE QUEDASTE</span><h2>{lastSession ? 'Tu última sesión' : 'Tu primera clase te espera'}</h2><p>{lastSession ? `${lastTopic ? `${lastTopic} · ` : ''}${dateLabel(lastSession.startedAt)} · ${Math.round(lastSession.activeSeconds / 60)} min de estudio` : 'Elige un tema del mapa y empieza a aprender a tu ritmo.'}</p><button className="primary-button" type="button" disabled={starting || !nodes.length} onClick={() => void openLesson(lastTopic || nodes[0]?.title || course.nextTopic)}>{starting ? 'Abriendo clase…' : lastTopic ? 'Volver a la última clase' : 'Ir a la siguiente clase'} <ArrowRight size={15} /></button></article><article className="roadmap-progress-card"><span className="eyebrow">TU PROGRESO</span><div className="roadmap-progress-stats"><div><strong>{completedCount}</strong><span>clases completadas</span></div><div><strong>{nodes.length}</strong><span>clases en el plan</span></div></div><div className="roadmap-progress-track"><i style={{ width: `${nodes.length ? Math.min(100, completedCount / nodes.length * 100) : 0}%` }} /></div></article></section>
-    <section className="roadmap-history"><div className="roadmap-section-title"><div><span className="eyebrow">HISTORIAL</span><h2>Clases anteriores</h2></div><span>{completedCount} completadas</span></div>
-      {sessionError ? <p className="roadmap-muted">No se pudo recuperar el historial. {sessionError}</p> : orderedSessions.length ? <ol>{orderedSessions.map((session) => { const topic = localStorage.getItem(`tutoria-study-topic:${course.id}:${session.id}`); return <li key={session.id}><span className="roadmap-history-icon">{session.endedAt ? <CheckCircle2 size={17} /> : <Clock3 size={17} />}</span><div><strong>{topic ? `Clase: ${topic}` : session.endedAt ? 'Sesión completada' : 'Sesión en curso'}</strong><small>{dateLabel(session.startedAt)} · {Math.round(session.activeSeconds / 60)} min activos</small></div>{session.endedAt ? <span className="roadmap-complete-label">Completada</span> : <Link to={`/cursos/${course.id}/chat${topic ? `?lesson=${encodeURIComponent(topic)}&` : '?'}studySession=${session.id}`}>Continuar</Link>}</li> })}</ol> : <p className="roadmap-muted">Todavía no has tomado clases. Tu progreso aparecerá aquí.</p>}
-    </section>
-  </section>
+  )
 }

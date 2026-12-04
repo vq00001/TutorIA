@@ -321,8 +321,6 @@ label select {
   padding-right: 0; /* sin margen a la derecha */
 }
 
-
-
 .chat-create-error { margin: 3px 8px 7px; color: var(--danger, #a34450); font-size: 11px; }
 
 .selected-course-nav > a, .chat-tree a { 
@@ -384,8 +382,8 @@ label select {
   height: 25px;
   padding: 0;
   border: none;
-  border-radius: 50%;
-  background: inherit;
+  border-radius: 100%;
+  background: none;
   color: inherit;              /* gris en reposo, mauve si la fila está activa */
   cursor: pointer;
 }
@@ -461,6 +459,19 @@ label select {
   display: flex;
   justify-content: space-between;
   align-items: center;
+}
+
+.create-courses-btn:hover{
+  flex: none;
+  place-items: center;
+  margin-left: auto;
+  background: color-mix(in srgb, var(--mauve) 12%, var(--surface));        /* empuja el botón a la derecha */
+  padding: 0;
+  border: none;
+  border-radius: 100%;
+  background: --var(--surface);
+  color: inherit;              /* gris en reposo, mauve si la fila está activa */
+  cursor: pointer;
 }
 /* Course indicators */
 
@@ -1459,16 +1470,41 @@ label select {
   display: flex;
   align-items: center;
   gap: 7px;
-
+  text-overflow: ellipsis;
   margin: 7px 0;
 
   color: var(--text);
   font-size: 12px;
 }
 
+.context-file {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 8px;
+}
+
+
+.context-file-name {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+}
+
+.context-file-name-start {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.context-file-name-end {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 .file-icon {
   padding: 5px;
-
+  flex-shrink: 0;
   border-radius: 5px;
 
   color: var(--mauve);
@@ -1727,6 +1763,7 @@ label select {
 .material-row > .material-ready,
 .material-row > .icon-button {
   flex: 0 0 auto;
+  font-size: 100%;
 }
 
 .material-row:last-child {
@@ -1779,6 +1816,13 @@ label select {
   background: var(--surface);
 }
 
+.graph-modal-backdrop { position: fixed; z-index: 120; inset: 0; display: grid; place-items: center; padding: 24px; background: rgba(20, 20, 30, .35); }
+.graph-modal { position: relative; width: min(760px, 100%); max-height: 85vh; overflow: auto; padding: 24px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); box-shadow: var(--shadow); }
+.graph-modal > h2 { margin: 0 32px 12px 0; color: var(--text-strong); font-family: Manrope, sans-serif; font-size: 20px; }
+.graph-modal .graph-proposal { margin: 0; padding: 0; border: 0; background: transparent; }
+.graph-modal-close { position: absolute; top: 16px; right: 16px; display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 8px; background: transparent; color: var(--text-muted); cursor: pointer; }
+.graph-modal-close:hover { background: var(--surface-soft); color: var(--text-strong); }
+
 .graph-proposal form {
   display: flex;
   flex-wrap: wrap;
@@ -1791,6 +1835,18 @@ label select {
   display: grid;
   gap: 6px;
 }
+
+.graph-proposal form { align-items: stretch; }
+.graph-source-list { display: grid; gap: 6px; width: 100%; max-height: 220px; overflow: auto; margin: 0; padding: 10px; border: 1px solid var(--border); border-radius: 10px; }
+.graph-source-list legend { padding: 0 5px; color: var(--text-strong); font-size: 11px; font-weight: 700; }
+.graph-source-option { display: flex !important; grid-template-columns: none; align-items: center; gap: 10px !important; min-width: 0; padding: 8px 10px; border-radius: 8px; background: var(--surface-soft); cursor: pointer; }
+.graph-source-option:hover { background: color-mix(in srgb, var(--mauve) 8%, var(--surface-soft)); }
+.graph-source-option input { flex: none; accent-color: var(--mauve); }
+.graph-source-option span { display: grid; min-width: 0; }
+.graph-source-option strong { overflow: hidden; color: var(--text-strong); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.graph-source-option small, .graph-no-sources { color: var(--text-faint); font-size: 10px; }
+.graph-upload-label { width: 100%; color: var(--text-strong); font-size: 11px; font-weight: 600; }
+.graph-upload-label input { width: 100%; padding: 10px; border: 1px dashed var(--border-strong); border-radius: 9px; background: var(--surface-soft); color: var(--text-muted); }
 
 .graph-proposal ol {
   max-height: 300px;

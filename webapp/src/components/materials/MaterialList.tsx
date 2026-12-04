@@ -1,4 +1,5 @@
 import type { MaterialFile } from '../../types'
+import { chooseIcon } from '../../styles/icons'
 
 function sizeLabel(bytes: number) {
   return bytes >= 1_000_000
@@ -6,9 +7,6 @@ function sizeLabel(bytes: number) {
     : `${Math.max(1, Math.round(bytes / 1000))} KB`
 }
 
-function chooseIcon() {
-
-}
 
 export function MaterialList({ materials, onRemove, }: {
   materials: Pick<MaterialFile, 'id' | 'name' | 'size' | 'addedAt' | 'status'>[]
@@ -26,34 +24,44 @@ export function MaterialList({ materials, onRemove, }: {
     )
   }
 
+
   return (
     <div className="material-list">
-      {materials.map((material) => (
-        <article className="material-row" key={material.id}>
-          <span className="file-icon">TXT</span>
+      {materials.map((material) => {
+        const Icon = chooseIcon(material.name)
 
-          <div className="material-meta">
-            <strong>{material.name}</strong>
-            <small>
-              {sizeLabel(material.size)} · Añadido el{' '}
-              {material.addedAt.toLocaleDateString('es-CL')}
-            </small>
-          </div>
+        return (
+          <article className="material-row" key={material.id}>
+            <Icon className="file-icon" />
 
-          <span className={`material-ready material-${material.status ?? 'ready'}`}>{{
-            queued: 'En cola', processing: 'Procesando', ready: 'Listo', failed: 'Falló',
-          }[material.status ?? 'ready']}</span>
+            <div className="material-meta">
+              <strong>{material.name}</strong>
+              <small>
+                {sizeLabel(material.size)} · Añadido el{' '}
+                {material.addedAt.toLocaleDateString('es-CL')}
+              </small>
+            </div>
 
-          <button
-            type="button"
-            className="icon-button"
-            aria-label={`Quitar ${material.name}`}
-            onClick={() => onRemove(material.id)}
-          >
-            ×
-          </button>
-        </article>
-      ))}
+            <span className={`material-ready material-${material.status ?? 'ready'}`}>
+              {{
+                queued: 'En cola',
+                processing: 'Procesando',
+                ready: 'Listo',
+                failed: 'Falló',
+              }[material.status ?? 'ready']}
+            </span>
+
+            <button
+              type="button"
+              className="icon-button"
+              aria-label={`Quitar ${material.name}`}
+              onClick={() => onRemove(material.id)}
+            >
+              ×
+            </button>
+          </article>
+        )
+      })}
     </div>
   )
 }

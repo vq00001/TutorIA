@@ -3,13 +3,12 @@ import { ArrowLeft, ArrowRight, BookOpenCheck, Check, FileText, GraduationCap, M
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useAppData } from '../contexts/AppDataContext'
 import { getStudyConversationIds } from '../services/studyConversations'
-import type { NewCourse } from '../types'
+import { ExamIcon } from '../styles/icons'
 
 const destinations = [
   { title: 'Conversaciones', description: 'Continúa aprendiendo con tu tutor personal.', label: 'Abrir chats', icon: MessageCircle, href: (id: string, lastConversationId?: string) => `/cursos/${id}/chat${lastConversationId ? `?conversation=${encodeURIComponent(lastConversationId)}` : ''}` },
   { title: 'Materiales', description: 'Consulta tus apuntes y documentos del curso.', label: 'Ver materiales', icon: FileText, href: (id: string, _lastConversationId?: string) => `/cursos/${encodeURIComponent(id)}/materiales` },
-  { title: 'Exámenes', description: 'Practica y revisa tu progreso con evaluaciones.', label: 'Ir a exámenes', icon: BookOpenCheck, href: (id: string, _lastConversationId?: string) => `/cursos/${id}/examenes` },
-  { title: 'Mapa de conceptos', description: 'Explora cómo se conectan los temas.', label: 'Explorar mapa', icon: Network, href: (id: string, _lastConversationId?: string) => `/cursos/${id}/grafo` },
+  { title: 'Exámenes', description: 'Practica y revisa tu progreso con evaluaciones.', label: 'Ir a exámenes', icon: ExamIcon, href: (id: string, _lastConversationId?: string) => `/cursos/${id}/examenes` },
   { title: 'Plan de estudio', description: 'Sigue tu ruta de clases y revisa tu progreso.', label: 'Continuar clase', icon: GraduationCap, href: (id: string, _lastConversationId?: string) => `/cursos/${id}/roadmap` },
 ]
 

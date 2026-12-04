@@ -55,6 +55,7 @@ interface AppDataContextValue {
   addMaterials: (courseId: string, files: File[]) => Promise<MaterialFile[]>
   removeMaterial: (courseId: string, materialId: string) => Promise<void>
   refreshMaterials: (courseId: string) => Promise<void>
+  refreshGraph: (courseId: string) => Promise<void>
 }
 
 // Context
@@ -322,6 +323,11 @@ export function AppDataProvider({
     }))
   }, [api])
 
+  const refreshGraph = useCallback(async (courseId: string) => {
+    const response = await api.getCourseGraph(courseId)
+    setGraphsByCourse((current) => ({ ...current, [courseId]: response.data }))
+  }, [api])
+
   const addMaterials = useCallback(
     async (courseId: string, files: File[]) => {
       const response = await api.createCourseMaterials(
@@ -412,6 +418,7 @@ export function AppDataProvider({
       addMaterials,
       removeMaterial,
       refreshMaterials,
+      refreshGraph,
     }),
     [
       status,
@@ -431,6 +438,7 @@ export function AppDataProvider({
       addMaterials,
       removeMaterial,
       refreshMaterials,
+      refreshGraph,
     ]
   )
 

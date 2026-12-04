@@ -7,6 +7,7 @@ import { MessageRenderer } from '../components/chat/MessageRenderer'
 import { useAppData } from '../contexts/AppDataContext'
 import { updateStudySession } from '../services/databaseApi'
 import { getStudyConversation, rememberStudyConversation } from '../services/studyConversations'
+import { chooseIcon } from '../styles/icons'
 
 const KnowledgeGraph = lazy(() =>
   import('../components/graph/KnowledgeGraph').then((module) => ({
@@ -248,12 +249,31 @@ export function ChatPage() {
             </Link>
           </div>
 
-          {materials.slice(0, 3).map((file) => (
-            <div className="context-file" key={file.id}>
-              <span className="file-icon">TXT</span>
-              {file.name}
-            </div>
-          ))}
+          {materials.slice(0, 3).map((file) => {
+
+            const FileICon = chooseIcon(file.name)
+
+            const extensionIndex = file.name.lastIndexOf('.')
+
+            const filename = extensionIndex > 0
+              ? file.name.slice(0, extensionIndex)
+              : file.name
+
+            const extension = extensionIndex > 0
+              ? file.name.slice(extensionIndex)
+              : ''
+
+            return (
+              <div className="context-file" key={file.id}>
+                <FileICon className="file-icon" />
+                {/* {file.name} */}
+                <span className="context-file-name" title={file.name}>
+                  <span className="context-file-name-start">{filename}</span>
+                  <span className="context-file-name-end">{extension}</span>
+                </span>
+              </div>
+            )
+          })}
 
           {materials.length === 0 && (
             <p className="context-empty">

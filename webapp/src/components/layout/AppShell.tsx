@@ -6,10 +6,10 @@ import {
   GraduationCap,
   Map,
   MessageCircle,
-  Network,
   Plus,
 } from 'lucide-react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
+import { ExamIcon } from '../../styles/icons'
 
 import { useTheme } from '../../contexts/ThemeContext'
 import { useAppData } from '../../contexts/AppDataContext'
@@ -220,11 +220,11 @@ export function AppShell({ children }: { children: ReactNode }) {
             )}
 
             <NavLink
-              to={`/cursos/${selectedCourse.id}/grafo`}
+              to={`/cursos/${selectedCourse.id}/examenes`}
               onClick={close}
             >
-              <Network size={15} />
-              Grafo de conceptos
+              <ExamIcon size={15} />
+              Exámenes
             </NavLink>
 
             <div className="sidebar-expandable-row">
