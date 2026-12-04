@@ -191,9 +191,9 @@ export function HomePage() {
 
                 <Link
                   className="primary-button"
-                  to={`/cursos/${nextCourse.id}`}
+                  to={`/cursos/${nextCourse.id}/roadmap`}
                 >
-                  Continuar sesión →
+                  Continuar clase →
                 </Link>
               </>
             ) : (

@@ -35,7 +35,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   const location = useLocation()
   const { theme, toggleTheme } = useTheme()
-  const { profile, courses, messagesByCourse } = useAppData()
+  const { profile, courses } = useAppData()
 
   const routeCourseId = location.pathname.match(/^\/cursos\/([^/]+)/)?.[1]
   const selectedCourse = courses.find((course) => course.id === routeCourseId) ?? courses[0]
@@ -98,8 +98,8 @@ export function AppShell({ children }: { children: ReactNode }) {
           />
           {selectedCourse && (
             <SelectedCourseNavigation
+              key={selectedCourse.id}
               course={selectedCourse}
-              messages={messagesByCourse[selectedCourse.id] ?? []}
               onNavigate={closeSidebar}
             />
           )}
