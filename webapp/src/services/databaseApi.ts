@@ -1,8 +1,13 @@
 import type {
   ChatMessageDto,
   Course,
+  CourseInvitation,
+  CourseMember,
+  CourseMemberUpdate,
   DashboardSummary,
   GraphologyExport,
+  InvitationDecision,
+  InvitationResult,
   JsonApiResponse,
   MaterialDto,
   NewCourse,
@@ -53,6 +58,12 @@ export interface TutorIADataApi {
   createCourse(course: NewCourse): Promise<JsonApiResponse<Course>>
   updateCourse(courseId: string, course: NewCourse, rowVersion: number): Promise<JsonApiResponse<Course>>
   deleteCourse(courseId: string): Promise<JsonApiResponse<{ requestId: string; status: string }>>
+  inviteCourseMember(courseId: string, email: string): Promise<void>
+  getInvitations(): Promise<JsonApiResponse<CourseInvitation[]>>
+  respondToInvitation(invitationId: string, decision: InvitationDecision): Promise<JsonApiResponse<InvitationResult>>
+  getCourseMembers(courseId: string): Promise<JsonApiResponse<CourseMember[]>>
+  updateCourseMember(courseId: string, userId: string, update: CourseMemberUpdate): Promise<void>
+  leaveCourse(courseId: string): Promise<void>
   getCourseMaterials(courseId: string): Promise<JsonApiResponse<MaterialDto[]>>
   getCourseMessages(courseId: string): Promise<JsonApiResponse<ChatMessageDto[]>>
   getCourseGraph(courseId: string): Promise<JsonApiResponse<GraphologyExport>>
@@ -113,13 +124,22 @@ function courseDto(course: Course): Course {
   }
 }
 
+async function checkedRequest(
+  path: string,
+  fallback: string,
+  init?: RequestInit
+): Promise<Response> {
+  const response = await authorizedFetch(`${API_BASE_URL}${path}`, init)
+  if (!response.ok) throw new Error(await responseError(response, fallback))
+  return response
+}
+
 async function request<T>(
   path: string,
   fallback: string,
   init?: RequestInit
 ): Promise<T> {
-  const response = await authorizedFetch(`${API_BASE_URL}${path}`, init)
-  if (!response.ok) throw new Error(await responseError(response, fallback))
+  const response = await checkedRequest(path, fallback, init)
   if (response.status === 204) return undefined as T
   return (await response.json()) as T
 }
@@ -209,6 +229,52 @@ export const databaseApi: TutorIADataApi = {
     return request<JsonApiResponse<{ requestId: string; status: string }>>(
       `/courses/${encodeURIComponent(courseId)}`, 'No se pudo solicitar la eliminación del curso.',
       { method: 'DELETE' },
+    )
+  },
+
+  async inviteCourseMember(courseId, email) {
+    // The API intentionally returns an empty 202 for both known and unknown emails.
+    await checkedRequest(
+      `/courses/${encodeURIComponent(courseId)}/invitations`,
+      'No se pudo solicitar la invitación.',
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email.trim().toLowerCase() }) },
+    )
+  },
+
+  async getInvitations() {
+    return request<JsonApiResponse<CourseInvitation[]>>(
+      '/invitations', 'No se pudieron obtener las invitaciones.',
+    )
+  },
+
+  async respondToInvitation(invitationId, decision) {
+    return request<JsonApiResponse<InvitationResult>>(
+      `/invitations/${encodeURIComponent(invitationId)}`,
+      'No se pudo responder a la invitación.',
+      { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ decision }) },
+    )
+  },
+
+  async getCourseMembers(courseId) {
+    return request<JsonApiResponse<CourseMember[]>>(
+      `/courses/${encodeURIComponent(courseId)}/members`,
+      'No se pudieron obtener los miembros del curso.',
+    )
+  },
+
+  async updateCourseMember(courseId, userId, update) {
+    await checkedRequest(
+      `/courses/${encodeURIComponent(courseId)}/members/${encodeURIComponent(userId)}`,
+      'No se pudo actualizar la membresía.',
+      { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(update) },
+    )
+  },
+
+  async leaveCourse(courseId) {
+    await checkedRequest(
+      `/courses/${encodeURIComponent(courseId)}/leave`,
+      'No se pudo abandonar el curso.',
+      { method: 'POST' },
     )
   },
 
