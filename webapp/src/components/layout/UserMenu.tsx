@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef } from 'react'
+import { Link } from 'react-router-dom'
 import { ChevronUp, LogOut, Settings } from 'lucide-react'
 
 interface UserMenuProps {
@@ -10,9 +11,10 @@ interface UserMenuProps {
   onToggle: () => void
   onClose: () => void
   onLogout: () => void
+  onSettings?: () => void
 }
 
-export function UserMenu({ placement, name, initials, role, open, onToggle, onClose, onLogout }: UserMenuProps) {
+export function UserMenu({ placement, name, initials, role, open, onToggle, onClose, onLogout, onSettings }: UserMenuProps) {
   const root = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const panelId = useId()
@@ -63,10 +65,10 @@ export function UserMenu({ placement, name, initials, role, open, onToggle, onCl
       {open && (
         <div id={panelId} className="user-menu-panel">
           <div className="user-menu-heading">Mi cuenta</div>
-          <button type="button" className="user-menu-item" disabled title="Disponible próximamente">
+          <Link to="/configuracion" className="user-menu-item" onClick={onSettings ?? onClose}>
             <Settings size={16} aria-hidden="true" />
             <span>Configuración</span>
-          </button>
+          </Link>
           <button type="button" className="user-menu-item" onClick={onLogout}>
             <LogOut size={16} aria-hidden="true" />
             <span>Cerrar sesión</span>

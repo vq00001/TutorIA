@@ -2375,6 +2375,7 @@ label select {
 }
 
 .user-menu-item {
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: 10px;

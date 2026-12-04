@@ -1,0 +1,71 @@
+.settings-page {
+  max-width: 760px;
+  margin: 0 auto;
+  display: grid;
+  gap: 16px;
+}
+.settings-tabs {
+  display: flex;
+  gap: 8px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--mantle);
+}
+.settings-tabs > * {
+  flex: 1;
+  padding: 11px 8px;
+  border: 0;
+  border-radius: 9px;
+  text-align: center;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+.settings-tabs [aria-current] {
+  color: var(--mauve);
+  background: color-mix(in srgb, var(--mauve) 14%, transparent);
+  font-weight: 600;
+}
+.settings-card {
+  display: grid;
+  gap: 18px;
+  padding: 22px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.settings-card h2 { margin: 0; font-size: 17px; color: var(--text-strong); }
+.settings-photo {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--border);
+}
+.settings-avatar { width: 66px; height: 66px; font-size: 22px; }
+.settings-photo > div { display: grid; justify-items: start; gap: 6px; }
+.settings-card small { color: var(--text-muted); font-size: 12px; }
+.settings-fields { display: grid; gap: 16px; }
+.settings-fields label { display: grid; gap: 7px; font-size: 13px; font-weight: 500; }
+.settings-fields input {
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 11px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--base);
+  color: var(--text);
+}
+.settings-fields input:focus-visible { outline: 2px solid var(--mauve); outline-offset: 1px; }
+.settings-fields input:read-only, .settings-fields input:disabled { color: var(--text-muted); background: var(--surface-soft); }
+.settings-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+.settings-secondary { padding: 8px 12px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface-soft); }
+.settings-disclosure { display: flex; align-items: center; gap: 12px; border: 0; background: transparent; padding: 0; text-align: left; }
+.settings-disclosure > svg:first-child { color: var(--mauve); flex-shrink: 0; }
+.settings-disclosure > span { flex: 1; display: grid; gap: 5px; }
+.settings-password { border-top: 1px solid var(--border); padding-top: 16px; }
+.settings-note { margin: 0; color: var(--text-muted); font-size: 13px; }
+.settings-error { color: var(--red); margin: 0; }
+.settings-success { color: var(--green); margin: 0; }

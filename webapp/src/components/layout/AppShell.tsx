@@ -102,7 +102,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="sidebar-profile">
           <UserMenu placement="sidebar" name={name} initials={initials} role={profile?.role}
             open={openUserMenu === 'sidebar'} onToggle={() => toggleUserMenu('sidebar')}
-            onClose={closeUserMenu} onLogout={handleLogout} />
+            onClose={closeUserMenu} onLogout={handleLogout} onSettings={close} />
         </div>
       </aside>
 

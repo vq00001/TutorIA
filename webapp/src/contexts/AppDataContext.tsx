@@ -35,6 +35,7 @@ type LoadStatus = 'loading' | 'ready' | 'error'
 interface AppDataContextValue {
   status: LoadStatus
   profile: StudentProfile | null
+  updateProfile: (displayName: string) => Promise<void>
   summary: DashboardSummary | null
   courses: Course[]
 
@@ -346,12 +347,18 @@ export function AppDataProvider({
     setGraphsByCourse((items) => { const next = { ...items }; delete next[courseId]; return next })
   }, [api])
 
+  const updateProfile = useCallback(async (displayName: string) => {
+    const response = await api.updateStudentProfile(displayName)
+    setProfile(response.data)
+  }, [api])
+
   // Context value
 
   const value = useMemo(
     () => ({
       status,
       profile,
+      updateProfile,
       summary,
       courses,
       materialsByCourse,
@@ -369,6 +376,7 @@ export function AppDataProvider({
     [
       status,
       profile,
+      updateProfile,
       summary,
       courses,
       materialsByCourse,
