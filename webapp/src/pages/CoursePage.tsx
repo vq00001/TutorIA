@@ -32,8 +32,8 @@ export function CoursePage() {
         <div className="course-hero-top">
           <span className={`course-emblem ${course.color}-emblem`}>{course.icon}</span>
           <div className="course-hero-actions">
-            {course.myRole === 'coordinator' && <button className="course-settings-button" type="button" onClick={() => setShareCourseId(course.id)}><Users size={18} /><span>Compartir</span></button>}
-            {course.myRole === 'coordinator' && <button className="course-settings-button" type="button" onClick={() => setSettingsCourseId(course.id)} aria-label="Editar parámetros del curso"><Settings size={18} /><span>Configuración</span></button>}
+            <button className="course-settings-button" type="button" onClick={() => setShareCourseId(course.id)}><Users size={18} /><span>Compartir</span></button>
+            <button className="course-settings-button" type="button" onClick={() => setSettingsCourseId(course.id)} aria-label="Configuración del curso"><Settings size={18} /><span>Configuración</span></button>
           </div>
         </div>
         <span className="eyebrow">TU ESPACIO DE APRENDIZAJE</span>
@@ -54,8 +54,8 @@ export function CoursePage() {
       <section className="course-objective-card"><div className="objective-card-icon"><Check size={17} /></div><div><span className="eyebrow">OBJETIVOS DEL CURSO</span><p>{course.objectives || 'Aún no has definido tus objetivos. Añádelos desde la configuración para tenerlos siempre presentes.'}</p></div>{course.myRole === 'coordinator' && <button type="button" onClick={() => setSettingsCourseId(course.id)} aria-label="Editar objetivos"><Pencil size={15} /></button>}</section>
       {graph?.nodes.length ? <p className="course-graph-note">Tu mapa de conceptos ya tiene {graph.nodes.length} conceptos. <Link to={`/cursos/${course.id}/grafo`}>Explorarlo <ArrowRight size={13} /></Link></p> : null}
 
-      {shareCourseId === course.id && course.myRole === 'coordinator' && <CourseInvitationPanel key={course.id} courseId={course.id} courseName={course.name} onClose={() => setShareCourseId(null)} />}
-      {settingsCourseId === course.id && course.myRole === 'coordinator' && <CourseSettingsPanel key={course.id} course={course} onClose={() => setSettingsCourseId(null)} />}
+      {shareCourseId === course.id && <CourseInvitationPanel key={course.id} course={course} onClose={() => setShareCourseId(null)} />}
+      {settingsCourseId === course.id && <CourseSettingsPanel key={course.id} course={course} onClose={() => setSettingsCourseId(null)} />}
     </section>
   )
 }

@@ -2547,3 +2547,69 @@ label select {
 .user-menu-item:disabled {
   color: var(--text-muted);
 }
+
+/* Course collaboration */
+.course-members {
+  margin-top: 24px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+}
+.course-members-header, .course-member-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.course-members-header { justify-content: space-between; margin-bottom: 8px; }
+.course-members-header h3 { font-size: 14px; color: var(--text-strong); }
+.course-member { padding: 12px 0; border-bottom: 1px solid var(--border); }
+.course-member-avatar {
+  display: grid;
+  place-items: center;
+  flex: 0 0 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--mauve) 16%, var(--surface));
+  color: var(--mauve);
+  font-weight: 700;
+}
+.course-member-info { display: grid; gap: 4px; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.course-member-info strong { font-size: 12px; color: var(--text-strong); }
+.course-member-info small, .course-members > p { color: var(--text-muted); font-size: 11px; }
+.course-member-actions {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0 0 44px;
+  padding: 6px;
+  background: var(--mantle);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.course-member-actions button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  text-align: left;
+  font-size: 12px;
+}
+.course-member-actions button:hover { background: var(--surface); }
+.course-member-actions .course-member-danger { color: var(--red); }
+.course-readonly-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px;
+  margin-bottom: 18px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text-muted);
+  background: var(--mantle);
+}
+.course-readonly-notice p { margin: 5px 0 0; font-size: 11px; }
+.course-settings-panel input[readonly], .course-settings-panel textarea[readonly] {
+  color: var(--text-muted);
+  background: var(--mantle);
+}

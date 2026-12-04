@@ -20,17 +20,15 @@ function CourseNavItem({ course, menuOpen, onNavigate, onToggleMenu }: CourseNav
         <i className={`course-dot ${course.color}-dot`} />
         <span className="course-nav-name" title={course.name}>{course.name}</span>
       </NavLink>
-      {course.myRole === 'coordinator' && (
-        <button
-          type="button"
-          className="course-nav-more"
-          aria-label={`Opciones de ${course.name}`}
-          aria-expanded={menuOpen}
-          onClick={(event) => onToggleMenu(event.currentTarget)}
-        >
-          <MoreHorizontal size={17} />
-        </button>
-      )}
+      <button
+        type="button"
+        className="course-nav-more"
+        aria-label={`Opciones de ${course.name}`}
+        aria-expanded={menuOpen}
+        onClick={(event) => onToggleMenu(event.currentTarget)}
+      >
+        <MoreHorizontal size={17} />
+      </button>
     </div>
   )
 }
@@ -56,7 +54,7 @@ export function CourseNavigation({ courses, onNavigate, onAction }: CourseNaviga
   }, [location.pathname, location.search, closeMenu])
 
   const menuCourse = courses.find(
-    (course) => course.id === selection?.courseId && course.myRole === 'coordinator',
+    (course) => course.id === selection?.courseId,
   )
 
   function toggleMenu(courseId: string, anchor: HTMLButtonElement) {

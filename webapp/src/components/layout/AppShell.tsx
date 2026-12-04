@@ -40,7 +40,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const routeCourseId = location.pathname.match(/^\/cursos\/([^/]+)/)?.[1]
   const selectedCourse = courses.find((course) => course.id === routeCourseId) ?? courses[0]
   const panelCourse = courses.find(
-    (course) => course.id === coursePanel?.courseId && course.myRole === 'coordinator',
+    (course) => course.id === coursePanel?.courseId,
   )
 
   const name = profile?.displayName ?? 'Cargando perfil…'
@@ -127,8 +127,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       {panelCourse && coursePanel?.action === 'share' && (
         <CourseInvitationPanel
           key={panelCourse.id}
-          courseId={panelCourse.id}
-          courseName={panelCourse.name}
+          course={panelCourse}
           onClose={closeCoursePanel}
         />
       )}
