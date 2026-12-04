@@ -50,11 +50,11 @@ paths:
               $ref: '#/components/schemas/RegisterRequest'
       responses:
         '201':
-          description: Usuario registrado y sesión iniciada
+          description: Usuario activo registrado, sin verificación obligatoria de correo
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AuthResponse'
+                $ref: '#/components/schemas/RegistrationResponse'
         '409':
           $ref: '#/components/responses/Conflict'
         '422':
@@ -764,6 +764,19 @@ components:
       properties:
         email: { type: string, format: email }
         password: { type: string, format: password }
+    RegistrationResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [id, nickname, email, displayName, status]
+          properties:
+            id: { type: string, format: uuid }
+            nickname: { type: string }
+            email: { type: string, format: email }
+            displayName: { type: string }
+            status: { type: string, enum: [active] }
     AuthResponse:
       type: object
       required: [data]

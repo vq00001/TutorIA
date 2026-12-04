@@ -6,6 +6,8 @@ interface UserMenuProps {
   placement: 'sidebar' | 'topbar'
   name: string
   initials: string
+  email?: string
+  nickname?: string
   role?: string
   open: boolean
   onToggle: () => void
@@ -14,7 +16,7 @@ interface UserMenuProps {
   onSettings?: () => void
 }
 
-export function UserMenu({ placement, name, initials, role, open, onToggle, onClose, onLogout, onSettings }: UserMenuProps) {
+export function UserMenu({ placement, name, initials, email, nickname, role, open, onToggle, onClose, onLogout, onSettings }: UserMenuProps) {
   const root = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const panelId = useId()
@@ -64,7 +66,17 @@ export function UserMenu({ placement, name, initials, role, open, onToggle, onCl
       </button>
       {open && (
         <div id={panelId} className="user-menu-panel">
-          <div className="user-menu-heading">Mi cuenta</div>
+          <div className="user-menu-heading">
+            <span>Mi cuenta</span>
+            <div className="user-menu-account">
+              <span className="avatar" aria-hidden="true">{initials || '·'}</span>
+              <div className="user-menu-account-details">
+                <strong>{name}</strong>
+                {nickname && <span>@{nickname}</span>}
+                {email && <span>{email}</span>}
+              </div>
+            </div>
+          </div>
           <Link to="/configuracion" className="user-menu-item" onClick={onSettings ?? onClose}>
             <Settings size={16} aria-hidden="true" />
             <span>Configuración</span>

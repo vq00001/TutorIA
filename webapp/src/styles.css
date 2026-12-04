@@ -2374,6 +2374,32 @@ label select {
   font-weight: 600;
 }
 
+.user-menu-account {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.user-menu-account-details {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.user-menu-account-details strong {
+  color: var(--text-strong);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.user-menu-account-details span {
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
 .user-menu-item {
   box-sizing: border-box;
   display: flex;

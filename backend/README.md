@@ -89,7 +89,7 @@ uv run --project backend uvicorn backend.api.app:app
 ```
 
 El endpoint `POST /api/v1/auth/register` recibe `email`, `password` y `displayName`.
-Devuelve la cuenta pendiente con un nickname asignado. Un correo repetido devuelve
+Devuelve la cuenta activa con un nickname asignado, sin exigir verificación de correo. Un correo repetido devuelve
 `409`. La contraseña se guarda con Argon2id y la respuesta solo contiene los datos
 de la cuenta. Para habilitar el registro en una base ya creada, reconstruye y
 ejecuta el inicializador con `docker compose up -d --build db db-init` y espera con
@@ -97,9 +97,8 @@ ejecuta el inicializador con `docker compose up -d --build db db-init` y espera 
 
 ## Inicio de sesión
 
-`POST /api/v1/auth/login` recibe `email` y `password`. Las cuentas pendientes y
-activas pueden autenticarse. Las cuentas pendientes conservan su estado para el
-flujo de verificación de correo. La respuesta incluye un token Bearer válido
+`POST /api/v1/auth/login` recibe `email` y `password`. Las cuentas activas pueden autenticarse sin verificar su correo. El inicializador
+activa las cuentas anteriormente pendientes sin marcar sus correos como verificados. La respuesta incluye un token Bearer válido
 durante una hora y PostgreSQL guarda solamente su hash. Las cuentas suspendidas
 o pendientes de borrado reciben el mismo `401` que las credenciales incorrectas.
 

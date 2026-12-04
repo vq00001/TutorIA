@@ -100,7 +100,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="sidebar-spacer" />
 
         <div className="sidebar-profile">
-          <UserMenu placement="sidebar" name={name} initials={initials} role={profile?.role}
+          <UserMenu placement="sidebar" name={name} initials={initials} email={profile?.email} nickname={profile?.nickname} role={profile?.role}
             open={openUserMenu === 'sidebar'} onToggle={() => toggleUserMenu('sidebar')}
             onClose={closeUserMenu} onLogout={handleLogout} onSettings={close} />
         </div>
@@ -138,7 +138,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               {theme === 'latte' ? '☾' : '☼'}
             </button>
 
-            <UserMenu placement="topbar" name={name} initials={initials}
+            <UserMenu placement="topbar" name={name} initials={initials} email={profile?.email} nickname={profile?.nickname}
               open={openUserMenu === 'topbar'} onToggle={() => toggleUserMenu('topbar')}
               onClose={closeUserMenu} onLogout={handleLogout} />
           </div>
