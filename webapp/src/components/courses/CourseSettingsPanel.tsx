@@ -1,14 +1,14 @@
-import { useEffect, useRef, useState, type SubmitEvent } from 'react'
+import { useState, type SubmitEvent } from 'react'
 import { Trash2, X } from 'lucide-react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useAppData } from '../../contexts/AppDataContext'
+import { CoursePanelDialog } from './CoursePanelDialog'
 import type { Course } from '../../types'
 
 export function CourseSettingsPanel({ course, onClose }: { course: Course; onClose: () => void }) {
   const { updateCourse, removeCourse } = useAppData()
   const navigate = useNavigate()
   const location = useLocation()
-  const dialog = useRef<HTMLDialogElement>(null)
   const [name, setName] = useState(course.name)
   const [description, setDescription] = useState(course.description ?? '')
   const [objectives, setObjectives] = useState(course.objectives ?? '')
@@ -16,11 +16,6 @@ export function CourseSettingsPanel({ course, onClose }: { course: Course; onClo
   const [notice, setNotice] = useState('')
   const [confirmDelete, setConfirmDelete] = useState(false)
 
-  useEffect(() => {
-    const element = dialog.current
-    element?.showModal()
-    return () => element?.close()
-  }, [])
 
   async function handleSave(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -51,7 +46,7 @@ export function CourseSettingsPanel({ course, onClose }: { course: Course; onClo
   }
 
   return (
-    <dialog ref={dialog} className="course-settings-panel invitation-dialog" aria-labelledby="course-settings-title" onCancel={(event) => { event.preventDefault(); if (!busy) onClose() }}>
+    <CoursePanelDialog titleId="course-settings-title" onClose={onClose} busy={busy}>
       <div className="course-settings-header"><div><span className="eyebrow">PERSONALIZA TU ESPACIO</span><h2 id="course-settings-title">Configuración del curso</h2></div><button type="button" className="icon-button" disabled={busy} onClick={onClose} aria-label="Cerrar configuración"><X size={19} /></button></div>
       <p className="course-settings-intro">Actualiza la información de {course.name}.</p>
       <form onSubmit={handleSave}>
@@ -64,6 +59,6 @@ export function CourseSettingsPanel({ course, onClose }: { course: Course; onClo
         <div className="course-settings-actions"><button type="button" className="course-cancel" disabled={busy} onClick={onClose}>Cancelar</button><button type="submit" disabled={busy}>{busy ? 'Guardando…' : 'Guardar cambios'}</button></div>
       </form>
       {course.myRole === 'coordinator' && <div className="course-delete-area"><div><strong>Eliminar curso</strong><p>Se enviará una solicitud para eliminar este curso y sus datos.</p></div>{confirmDelete ? <div className="course-delete-confirm"><button type="button" className="course-cancel" onClick={() => setConfirmDelete(false)}>Cancelar</button><button type="button" className="course-delete-button" disabled={busy} onClick={() => void handleDelete()}><Trash2 size={14} /> Confirmar eliminación</button></div> : <button type="button" className="course-delete-button" disabled={busy} onClick={() => setConfirmDelete(true)}><Trash2 size={14} /> Eliminar curso</button>}</div>}
-    </dialog>
+    </CoursePanelDialog>
   )
 }

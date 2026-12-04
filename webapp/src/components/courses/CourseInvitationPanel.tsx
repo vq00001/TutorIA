@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type SubmitEvent } from 'react'
+import { useState, type SubmitEvent } from 'react'
 import { X } from 'lucide-react'
 import { useAppData } from '../../contexts/AppDataContext'
+import { CoursePanelDialog } from './CoursePanelDialog'
 
 export function CourseInvitationPanel({ courseId, courseName, onClose }: {
   courseId: string
@@ -8,17 +9,11 @@ export function CourseInvitationPanel({ courseId, courseName, onClose }: {
   onClose: () => void
 }) {
   const { inviteCourseMember } = useAppData()
-  const dialog = useRef<HTMLDialogElement>(null)
   const [email, setEmail] = useState('')
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
 
-  useEffect(() => {
-    const element = dialog.current
-    element?.showModal()
-    return () => element?.close()
-  }, [])
 
   async function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -38,7 +33,7 @@ export function CourseInvitationPanel({ courseId, courseName, onClose }: {
   }
 
   return (
-    <dialog ref={dialog} className="course-settings-panel invitation-dialog" aria-labelledby="share-course-title" onCancel={(event) => { event.preventDefault(); onClose() }}>
+    <CoursePanelDialog titleId="share-course-title" onClose={onClose} busy={busy}>
       <div className="course-settings-header">
         <div><span className="eyebrow">COLABORACIÓN</span><h2 id="share-course-title">Compartir curso</h2></div>
         <button type="button" className="icon-button" onClick={onClose} aria-label="Cerrar"><X size={19} /></button>
@@ -58,6 +53,6 @@ export function CourseInvitationPanel({ courseId, courseName, onClose }: {
           <button type="submit" disabled={busy || !email.trim()}>{busy ? 'Enviando…' : 'Invitar'}</button>
         </div>
       </form>
-    </dialog>
+    </CoursePanelDialog>
   )
 }
