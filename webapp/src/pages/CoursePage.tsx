@@ -1,8 +1,9 @@
 import { useEffect, useState, type SubmitEvent } from 'react'
-import { ArrowLeft, ArrowRight, BookOpenCheck, Check, FileText, GraduationCap, MessageCircle, Network, Pencil, Settings, Trash2, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, BookOpenCheck, Check, FileText, GraduationCap, MessageCircle, Network, Pencil, Settings, Trash2, Users, X } from 'lucide-react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useAppData } from '../contexts/AppDataContext'
 import type { NewCourse } from '../types'
+import { CourseInvitationPanel } from '../components/courses/CourseInvitationPanel'
 
 const destinations = [
   { title: 'Conversaciones', description: 'Continúa aprendiendo con tu tutor personal.', label: 'Abrir chats', icon: MessageCircle, href: (id: string) => `/cursos/${id}/chat` },
@@ -17,6 +18,7 @@ export function CoursePage() {
   const { status, courses, graphsByCourse, loadError, updateCourse, removeCourse } = useAppData()
   const course = courses.find((item) => item.id === courseId)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [shareCourseId, setShareCourseId] = useState<string | null>(null)
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [objectives, setObjectives] = useState('')
@@ -69,7 +71,10 @@ export function CoursePage() {
       <header className={`course-hero ${course.color}-course-hero`}>
         <div className="course-hero-top">
           <span className={`course-emblem ${course.color}-emblem`}>{course.icon}</span>
-          <button className="course-settings-button" type="button" onClick={() => { setNotice(''); setSettingsOpen(true) }} aria-label="Editar parámetros del curso"><Settings size={18} /><span>Configuración</span></button>
+          <div className="course-hero-actions">
+            {course.myRole === 'coordinator' && <button className="course-settings-button" type="button" onClick={() => setShareCourseId(course.id)}><Users size={18} /><span>Compartir</span></button>}
+            <button className="course-settings-button" type="button" onClick={() => { setNotice(''); setSettingsOpen(true) }} aria-label="Editar parámetros del curso"><Settings size={18} /><span>Configuración</span></button>
+          </div>
         </div>
         <span className="eyebrow">TU ESPACIO DE APRENDIZAJE</span>
         <h1>{course.name}</h1>
@@ -89,6 +94,7 @@ export function CoursePage() {
       <section className="course-objective-card"><div className="objective-card-icon"><Check size={17} /></div><div><span className="eyebrow">OBJETIVOS DEL CURSO</span><p>{course.objectives || 'Aún no has definido tus objetivos. Añádelos desde la configuración para tenerlos siempre presentes.'}</p></div><button type="button" onClick={() => setSettingsOpen(true)} aria-label="Editar objetivos"><Pencil size={15} /></button></section>
       {graph?.nodes.length ? <p className="course-graph-note">Tu mapa de conceptos ya tiene {graph.nodes.length} conceptos. <Link to={`/cursos/${course.id}/grafo`}>Explorarlo <ArrowRight size={13} /></Link></p> : null}
 
+      {shareCourseId === course.id && course.myRole === 'coordinator' && <CourseInvitationPanel key={course.id} courseId={course.id} courseName={course.name} onClose={() => setShareCourseId(null)} />}
       {settingsOpen && <div className="course-panel-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setSettingsOpen(false) }}>
         <aside className="course-settings-panel" role="dialog" aria-modal="true" aria-labelledby="course-settings-title">
           <div className="course-settings-header"><div><span className="eyebrow">PERSONALIZA TU ESPACIO</span><h2 id="course-settings-title">Configuración del curso</h2></div><button type="button" className="icon-button" onClick={() => setSettingsOpen(false)} aria-label="Cerrar configuración"><X size={19} /></button></div>

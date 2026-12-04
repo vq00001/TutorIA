@@ -264,6 +264,43 @@ label select {
   gap: 4px;
 }
 
+/* Keep the account menu visible even when courses or chats overflow. */
+.sidebar > .brand,
+.sidebar > .main-nav,
+.sidebar-profile {
+  flex-shrink: 0;
+}
+
+.sidebar-navigation {
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+.course-nav {
+  max-height: 38vh;
+  overflow-y: auto;
+  overflow-x: hidden;
+  align-content: start;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+.course-nav-name,
+.selected-course-heading > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.course-nav .course-dot,
+.selected-course-heading .course-dot {
+  flex-shrink: 0;
+}
+
 .main-nav a,
 .course-nav a {
   display: flex;
@@ -502,6 +539,16 @@ label select {
 .course-hero { position: relative; overflow: hidden; padding: 28px 32px 25px; border: 1px solid color-mix(in srgb, var(--mauve) 13%, var(--border)); border-radius: 18px; background: linear-gradient(125deg, color-mix(in srgb, var(--mauve) 10%, var(--surface)), var(--surface) 65%); box-shadow: var(--shadow); }
 .course-hero::after { position: absolute; right: -70px; bottom: -150px; width: 330px; height: 330px; border: 1px solid color-mix(in srgb, var(--mauve) 12%, transparent); border-radius: 50%; content: ''; }
 .course-hero-top { position: relative; z-index: 1; display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
+.course-hero-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.invitation-dialog { position: fixed; inset: 0 0 0 auto; margin: 0; max-width: 100%; max-height: 100%; border: 0; color: var(--text); }
+.invitation-dialog::backdrop { background: rgba(17, 17, 27, .38); backdrop-filter: blur(2px); }
+.invitations-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.invitations-card .invitations-heading h2 { display: flex; align-items: center; gap: 7px; margin: 0; }
+.invitation-item { padding: 12px 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+.invitation-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.invitations-card .invitation-actions .primary-button { margin: 0; }
+.invitations-card .course-settings-notice { color: var(--red); }
+.invitation-notice { margin-top: 12px; color: var(--text-muted); font-size: 13px; }
 .course-emblem { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 14px; background: color-mix(in srgb, var(--mauve) 13%, var(--surface)); color: var(--mauve); font-size: 24px; }
 .course-settings-button { display: inline-flex; align-items: center; gap: 7px; padding: 9px 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); color: var(--text-muted); font-size: 11px; font-weight: 700; transition: border-color .15s, color .15s; }
 .course-settings-button:hover { border-color: var(--mauve); color: var(--mauve); }

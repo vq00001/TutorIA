@@ -62,40 +62,42 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         </nav>
 
-        <div className="side-label courses-label">
-          Mis cursos
+        <div className="sidebar-navigation">
+          <div className="side-label courses-label">
+            Mis cursos
 
-          <NavLink to="/cursos/crear" onClick={close}>
-            <Plus size={16} strokeWidth={2} />
-          </NavLink>
-        </div>
-
-        <nav className="course-nav">
-          {courses.map((course) => (
-            <NavLink
-              to={`/cursos/${course.id}`}
-              key={course.id}
-              onClick={close}
-            >
-              <i className={`course-dot ${course.color}-dot`} />
-              {course.name}
+            <NavLink to="/cursos/crear" onClick={close}>
+              <Plus size={16} strokeWidth={2} />
             </NavLink>
-          ))}
-        </nav>
+          </div>
 
-        {selectedCourse && <section className="selected-course-nav" aria-label={`Secciones de ${selectedCourse.name}`}>
-          <div className="selected-course-heading"><i className={`course-dot ${selectedCourse.color}-dot`} /><span>{selectedCourse.name}</span></div>
-          <NavLink to={`/cursos/${selectedCourse.id}`} end onClick={close}><GraduationCap size={15} />Resumen</NavLink>
-          <NavLink to={`/cursos/${selectedCourse.id}/chat`} onClick={close}><MessageCircle size={15} />Chat</NavLink>
-          <NavLink to={`/cursos/${selectedCourse.id}/materiales`} onClick={close}><FileText size={15} />Materiales</NavLink>
-          <NavLink to={`/cursos/${selectedCourse.id}/roadmap`} onClick={close}><Map size={15} />Ruta de estudio</NavLink>
-          <NavLink to={`/cursos/${selectedCourse.id}/grafo`} onClick={close}><Network size={15} />Grafo de conceptos</NavLink>
-          {[...new Set((messagesByCourse[selectedCourse.id] ?? []).map((message) => message.conversationId).filter((id): id is string => Boolean(id)))].slice(-MAX_CHAT_HISTORY_ITEMS).reverse().map((conversationId, index) => {
-            const firstUserMessage = messagesByCourse[selectedCourse.id]?.find((message) => message.conversationId === conversationId && message.role === 'user')
-            const title = firstUserMessage?.parts.find((part) => part.type === 'markdown')?.content.slice(0, 28) || `Conversación ${index + 1}`
-            return <div className="chat-tree" key={conversationId}><span className="chat-tree-branch">└</span><NavLink to={`/cursos/${selectedCourse.id}/chat?conversation=${encodeURIComponent(conversationId)}`} onClick={close}><BookOpen size={13} />{title}</NavLink></div>
-          })}
-        </section>}
+          <nav className="course-nav" aria-label="Mis cursos" tabIndex={0}>
+            {courses.map((course) => (
+              <NavLink
+                to={`/cursos/${course.id}`}
+                key={course.id}
+                onClick={close}
+              >
+                <i className={`course-dot ${course.color}-dot`} />
+                <span className="course-nav-name" title={course.name}>{course.name}</span>
+              </NavLink>
+            ))}
+          </nav>
+
+          {selectedCourse && <section className="selected-course-nav" aria-label={`Secciones de ${selectedCourse.name}`}>
+            <div className="selected-course-heading"><i className={`course-dot ${selectedCourse.color}-dot`} /><span>{selectedCourse.name}</span></div>
+            <NavLink to={`/cursos/${selectedCourse.id}`} end onClick={close}><GraduationCap size={15} />Resumen</NavLink>
+            <NavLink to={`/cursos/${selectedCourse.id}/chat`} onClick={close}><MessageCircle size={15} />Chat</NavLink>
+            <NavLink to={`/cursos/${selectedCourse.id}/materiales`} onClick={close}><FileText size={15} />Materiales</NavLink>
+            <NavLink to={`/cursos/${selectedCourse.id}/roadmap`} onClick={close}><Map size={15} />Ruta de estudio</NavLink>
+            <NavLink to={`/cursos/${selectedCourse.id}/grafo`} onClick={close}><Network size={15} />Grafo de conceptos</NavLink>
+            {[...new Set((messagesByCourse[selectedCourse.id] ?? []).map((message) => message.conversationId).filter((id): id is string => Boolean(id)))].slice(-MAX_CHAT_HISTORY_ITEMS).reverse().map((conversationId, index) => {
+              const firstUserMessage = messagesByCourse[selectedCourse.id]?.find((message) => message.conversationId === conversationId && message.role === 'user')
+              const title = firstUserMessage?.parts.find((part) => part.type === 'markdown')?.content.slice(0, 28) || `Conversación ${index + 1}`
+              return <div className="chat-tree" key={conversationId}><span className="chat-tree-branch">└</span><NavLink to={`/cursos/${selectedCourse.id}/chat?conversation=${encodeURIComponent(conversationId)}`} onClick={close}><BookOpen size={13} />{title}</NavLink></div>
+            })}
+          </section>}
+        </div>
 
         <div className="sidebar-spacer" />
 

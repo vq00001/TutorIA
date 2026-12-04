@@ -55,6 +55,7 @@ export interface TutorIADataApi {
   updateStudentProfile(displayName: string): Promise<JsonApiResponse<StudentProfile>>
   getDashboardSummary(): Promise<JsonApiResponse<DashboardSummary>>
   getCourses(): Promise<JsonApiResponse<Course[]>>
+  getCourse(courseId: string): Promise<JsonApiResponse<Course>>
   createCourse(course: NewCourse): Promise<JsonApiResponse<Course>>
   updateCourse(courseId: string, course: NewCourse, rowVersion: number): Promise<JsonApiResponse<Course>>
   deleteCourse(courseId: string): Promise<JsonApiResponse<{ requestId: string; status: string }>>
@@ -203,6 +204,13 @@ export const databaseApi: TutorIADataApi = {
       '/courses?page=1&pageSize=100', 'No se pudieron obtener los cursos.',
     )
     return { data: response.data.map(courseDto) }
+  },
+
+  async getCourse(courseId) {
+    const response = await request<JsonApiResponse<Course>>(
+      `/courses/${encodeURIComponent(courseId)}`, 'No se pudo obtener el curso.',
+    )
+    return { data: courseDto(response.data) }
   },
 
   async createCourse(input) {

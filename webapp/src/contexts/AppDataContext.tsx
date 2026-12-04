@@ -19,6 +19,9 @@ import type {
   ChatMessage,
   ChatMessageDto,
   Course,
+  CourseInvitation,
+  InvitationDecision,
+  InvitationResult,
   DashboardSummary,
   GraphologyExport,
   MaterialDto,
@@ -53,6 +56,10 @@ interface AppDataContextValue {
   addMaterials: (courseId: string, files: File[]) => Promise<MaterialFile[]>
   removeMaterial: (courseId: string, materialId: string) => Promise<void>
   refreshMaterials: (courseId: string) => Promise<void>
+  inviteCourseMember: (courseId: string, email: string) => Promise<void>
+  getInvitations: () => Promise<CourseInvitation[]>
+  respondToInvitation: (invitationId: string, decision: InvitationDecision) => Promise<InvitationResult>
+  loadJoinedCourse: (courseId: string) => Promise<void>
 }
 
 // Context
@@ -319,6 +326,28 @@ export function AppDataProvider({
     [api]
   )
 
+  // Course invitations
+  const inviteCourseMember = useCallback((courseId: string, email: string) =>
+    api.inviteCourseMember(courseId, email), [api])
+
+  const getInvitations = useCallback(async () => (await api.getInvitations()).data, [api])
+
+  const respondToInvitation = useCallback(async (invitationId: string, decision: InvitationDecision) =>
+    (await api.respondToInvitation(invitationId, decision)).data, [api])
+
+  const loadJoinedCourse = useCallback(async (courseId: string) => {
+    const [course, materials, chat, graph] = await Promise.all([
+      api.getCourse(courseId),
+      api.getCourseMaterials(courseId),
+      api.getCourseMessages(courseId),
+      api.getCourseGraph(courseId),
+    ])
+    setMaterialsByCourse((current) => ({ ...current, [courseId]: materials.data.map(adaptMaterial) }))
+    setMessagesByCourse((current) => ({ ...current, [courseId]: chat.data.map(adaptMessage) }))
+    setGraphsByCourse((current) => ({ ...current, [courseId]: graph.data }))
+    setCourses((current) => [course.data, ...current.filter((item) => item.id !== courseId)])
+  }, [api])
+
   // Course creation
   const addCourse = useCallback(async (input: NewCourse) => {
     const response = await api.createCourse(input)
@@ -372,6 +401,10 @@ export function AppDataProvider({
       addMaterials,
       removeMaterial,
       refreshMaterials,
+      inviteCourseMember,
+      getInvitations,
+      respondToInvitation,
+      loadJoinedCourse,
     }),
     [
       status,
@@ -390,6 +423,10 @@ export function AppDataProvider({
       addMaterials,
       removeMaterial,
       refreshMaterials,
+      inviteCourseMember,
+      getInvitations,
+      respondToInvitation,
+      loadJoinedCourse,
     ]
   )
 
