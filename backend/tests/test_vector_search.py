@@ -5,7 +5,7 @@ from sqlalchemy import insert, select, update
 from sqlalchemy.exc import DataError, ProgrammingError
 
 from db.connection import set_user_context
-from db.courses import create_course
+from db.courses import create_course, memberships
 from db.documents import delete_document, documents, register_upload
 from db.processing import (
     ChildChunk,
@@ -188,6 +188,39 @@ def test_search_is_scoped_to_membership_course_and_embedding_space(postgres, sea
     _as_role(postgres, outsider)
     assert search_course_chunks(postgres, course, space, [1, 0]) == []
     assert search_course_chunks(postgres, course, uuid4(), [1, 0]) == []
+
+
+def test_members_retrieve_documents_uploaded_by_each_other(postgres, search_context):
+    owner, outsider, course, space, _ = search_context
+    student = uuid4()
+    postgres.exec_driver_sql("RESET ROLE")
+    postgres.execute(insert(users).values(
+        id=student,
+        nickname=f"u_{student.hex}",
+        email=f"{student.hex}@example.test",
+        display_name="Student",
+        password_hash="test-only",
+        status="active",
+    ))
+    postgres.execute(insert(memberships).values(
+        course_id=course, user_id=student, role="student",
+    ))
+
+    documents_by_actor = {}
+    for actor, source in ((owner, "Apuntes de coordinación"), (student, "Apuntes del alumno")):
+        document = _upload(postgres, actor, course, source)
+        run = _start(postgres, actor, course, document, space)
+        _publish(postgres, run, source, [source], [(0, source, [1.0, 0.0])])
+        documents_by_actor[actor] = document
+
+    expected = set(documents_by_actor.values())
+    for actor in (owner, student):
+        _as_role(postgres, actor)
+        hits = search_course_chunks(postgres, course, space, [1.0, 0.0])
+        assert {hit["document_id"] for hit in hits} == expected
+
+    _as_role(postgres, outsider)
+    assert search_course_chunks(postgres, course, space, [1.0, 0.0]) == []
 
 
 def test_search_only_uses_active_run_and_excludes_withdrawn_documents(postgres, search_context):

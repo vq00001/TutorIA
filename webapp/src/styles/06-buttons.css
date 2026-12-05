@@ -1,0 +1,32 @@
+/* ============================================================
+   7. BUTTONS
+   ============================================================ */
+
+.welcome-cta,
+.primary-button,
+.secondary-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+
+  padding: 10px 14px;
+
+  border: 0;
+  border-radius: 8px;
+
+  color: white;
+  background: var(--mauve);
+
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.welcome-cta {
+  margin-top: 9px;
+}
+
+.secondary-button {
+  color: var(--mauve);
+  background: color-mix(in srgb, var(--mauve) 12%, var(--surface));
+}

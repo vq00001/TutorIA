@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 
 import { PageHeading } from '../components/ui/PageHeading'
+import { InvitationsCard } from '../components/courses/InvitationsCard'
 import { useAppData } from '../contexts/AppDataContext'
 
 export function HomePage() {
@@ -156,6 +157,7 @@ export function HomePage() {
 
         {/* Sidebar */}
         <aside className="home-aside">
+          <InvitationsCard />
           <section className="continue-card">
             <span className="eyebrow">
               RETOMA DONDE QUEDASTE
@@ -189,9 +191,9 @@ export function HomePage() {
 
                 <Link
                   className="primary-button"
-                  to={`/cursos/${nextCourse.id}`}
+                  to={`/cursos/${nextCourse.id}/roadmap`}
                 >
-                  Continuar sesión →
+                  Continuar clase →
                 </Link>
               </>
             ) : (

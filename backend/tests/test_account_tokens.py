@@ -14,7 +14,7 @@ from db.users import users
 password_hasher = PasswordHasher()
 
 
-def _seed_pending(conn):
+def _seed_account(conn, status="pending"):
     identifier = uuid4()
     email = identifier.hex + "@example.com"
     conn.execute(
@@ -24,9 +24,15 @@ def _seed_pending(conn):
             display_name="Synthetic",
             email=email,
             password_hash=password_hasher.hash("original-password"),
+            status=status,
         )
     )
     return identifier, email
+
+
+def _seed_pending(conn):
+    # Registration defaults to active; verification tests explicitly need pending accounts.
+    return _seed_account(conn, status="pending")
 
 
 def test_reissued_verification_activates_account_once(postgres):
@@ -59,8 +65,9 @@ def test_reissued_verification_activates_account_once(postgres):
     assert record["consumed_at"] == account["email_verified_at"]
 
 
-def test_reset_changes_password_and_revokes_every_session_of_that_account(postgres):
-    identifier, email = _seed_pending(postgres)
+@pytest.mark.parametrize("account_status", ["pending", "active"])
+def test_reset_changes_password_and_revokes_every_session_of_that_account(postgres, account_status):
+    identifier, email = _seed_account(postgres, status=account_status)
     other_id, _ = _seed_pending(postgres)
     postgres.exec_driver_sql("SET LOCAL ROLE tutoria_api")
     session_tokens = [issue_session(postgres, identifier), issue_session(postgres, identifier)]
@@ -79,7 +86,7 @@ def test_reset_changes_password_and_revokes_every_session_of_that_account(postgr
     postgres.exec_driver_sql("RESET ROLE")
     account = postgres.execute(select(users).where(users.c.id == identifier)).mappings().one()
     assert password_hasher.verify(account["password_hash"], "replacement-password")
-    assert account["status"] == "pending"
+    assert account["status"] == account_status
     record = (
         postgres.execute(
             select(account_tokens).where(
@@ -95,6 +102,7 @@ def test_reset_changes_password_and_revokes_every_session_of_that_account(postgr
 def test_expired_token_cannot_change_the_account(postgres):
     identifier, email = _seed_pending(postgres)
     token = issue_account_token(postgres, email, "verify_email")
+    assert token is not None
     postgres.execute(
         update(account_tokens)
         .where(account_tokens.c.user_id == identifier)

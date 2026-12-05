@@ -1,0 +1,272 @@
+/* ============================================================
+   8. DASHBOARD / HOME PAGE
+   ============================================================ */
+
+/* Welcome banner */
+
+.welcome-banner {
+  position: relative;
+  overflow: hidden;
+
+  min-height: 202px;
+  padding: 29px 32px;
+
+  border: 1px solid color-mix(in srgb, var(--mauve) 20%, var(--border));
+  border-radius: var(--radius);
+
+  background: linear-gradient(
+    115deg,
+    color-mix(in srgb, var(--mauve) 15%, var(--surface)),
+    var(--surface)
+  );
+}
+
+.welcome-banner h1 {
+  margin: 14px 0 5px;
+
+  color: var(--text-strong);
+  font: 800 29px Manrope, sans-serif;
+}
+
+.welcome-banner h1 span {
+  color: var(--yellow);
+}
+
+.welcome-banner p {
+  color: var(--text-muted);
+}
+
+.welcome-orbit {
+  position: absolute;
+  top: 20px;
+  right: 12%;
+
+  display: grid;
+  place-items: center;
+
+  width: 155px;
+  height: 155px;
+
+  border: 1px solid color-mix(in srgb, var(--mauve) 25%, transparent);
+  border-radius: 50%;
+
+  color: var(--mauve);
+  font: 700 82px Georgia;
+
+  transform: rotate(-12deg);
+}
+
+/* Overview statistics */
+
+.overview-strip {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+
+  margin: 16px 0 15px;
+}
+
+.overview-strip > div {
+  position: relative;
+
+  min-height: 92px;
+  padding: 17px;
+
+  border: 1px solid var(--border);
+  border-radius: 12px;
+
+  background: var(--surface);
+}
+
+.overview-strip span {
+  display: block;
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
+.overview-strip strong {
+  display: block;
+  margin-top: 8px;
+
+  color: var(--text-strong);
+  font: 700 18px Manrope, sans-serif;
+}
+
+.overview-strip small {
+  color: var(--text-muted);
+  font: 400 10px 'DM Sans', sans-serif;
+}
+
+/* Mini bar chart */
+
+.mini-bars {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+
+  display: flex;
+  align-items: end;
+  gap: 3px;
+
+  height: 30px;
+}
+
+.mini-bars i {
+  width: 5px;
+  border-radius: 4px;
+
+  background: color-mix(in srgb, var(--mauve) 55%, var(--surface));
+}
+
+/* Home columns */
+
+.home-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 270px;
+  gap: 24px;
+}
+
+.home-columns .page-heading {
+  margin-top: 0;
+}
+
+/* Course cards */
+
+.course-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(215px, 1fr));
+  gap: 13px;
+}
+
+.course-card {
+  display: block;
+  padding: 17px;
+
+  border: 1px solid var(--border);
+  border-radius: 12px;
+
+  background: var(--surface);
+
+  transition: transform 0.16s, box-shadow 0.16s;
+}
+
+.course-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow);
+}
+
+.course-subject {
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
+.course-card h2 {
+  margin: 15px 0 7px;
+
+  color: var(--text-strong);
+  font: 700 16px Manrope, sans-serif;
+}
+
+.course-card p,
+.course-card small {
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
+/* Course progress */
+
+.course-progress-meta {
+  display: flex;
+  justify-content: space-between;
+
+  margin: 18px 0 6px;
+
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
+.course-progress-meta strong {
+  color: var(--text-strong);
+}
+
+.progress-track {
+  height: 6px;
+  overflow: hidden;
+
+  border-radius: 8px;
+  background: var(--mantle);
+}
+
+.progress-track i {
+  display: block;
+
+  height: 100%;
+  border-radius: inherit;
+
+  background: var(--mauve);
+}
+
+.course-blue .progress-track i {
+  background: var(--blue);
+}
+
+.course-green .progress-track i {
+  background: var(--green);
+}
+
+.course-card > small {
+  display: block;
+  margin-top: 13px;
+}
+
+.course-card > small span {
+  float: right;
+}
+
+/* Home sidebar */
+
+.home-aside {
+  display: grid;
+  align-content: start;
+  gap: 13px;
+}
+
+.continue-card,
+.home-aside blockquote,
+.materials-tip,
+.storage-card {
+  margin: 0;
+  padding: 19px;
+
+  border: 1px solid var(--border);
+  border-radius: 12px;
+
+  background: var(--surface);
+}
+
+.continue-card h2 {
+  color: var(--text-strong);
+  font: 700 17px Manrope, sans-serif;
+}
+
+.continue-card p {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.continue-card .primary-button {
+  margin-top: 14px;
+}
+
+.home-aside blockquote {
+  color: var(--text);
+  font: 600 13px/1.65 Manrope, sans-serif;
+}
+
+.home-aside blockquote small {
+  display: block;
+  margin-top: 13px;
+
+  color: var(--text-muted);
+  font: 400 10px 'DM Sans', sans-serif;
+}

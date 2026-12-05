@@ -1,42 +1,86 @@
-import { useState, type ReactNode } from 'react'
-import { Plus } from 'lucide-react'
-import { Link, NavLink } from 'react-router-dom'
+import { useCallback, useState, type ReactNode } from 'react'
+import { Link, NavLink, useLocation } from 'react-router-dom'
 
 import { useTheme } from '../../contexts/ThemeContext'
 import { useAppData } from '../../contexts/AppDataContext'
 import { logout } from '../../services/authApi'
+import { CourseInvitationPanel } from '../courses/CourseInvitationPanel'
+import { CourseSettingsPanel } from '../courses/CourseSettingsPanel'
+import type { CourseAction } from './CourseActionsMenu'
+import { CourseNavigation } from './CourseNavigation'
+import { SelectedCourseNavigation } from './SelectedCourseNavigation'
+import { UserMenu } from './UserMenu'
+import { CourseBreadcrumb } from '../ui/CourseBreadcrumb'
 
-export function AppShell({ children }: { children: ReactNode }) {
-  const [mobileOpen, setMobileOpen] = useState(false)
+type UserMenuPlacement = 'sidebar' | 'topbar'
 
-  const { theme, toggleTheme } = useTheme()
-  const { profile, courses, materialsByCourse } = useAppData()
+interface CoursePanelSelection {
+  courseId: string
+  action: CourseAction
+}
 
-  const name = profile?.displayName ?? 'Cargando perfil…'
-
-  const initials = name
+function getInitials(name: string) {
+  return name
     .split(/\s+/)
     .filter(Boolean)
     .map((part) => part[0])
     .slice(0, 2)
     .join('')
     .toUpperCase()
+}
 
-  const materialCount = Object.values(materialsByCourse).reduce(
-    (sum, items) => sum + items.length,
-    0
+export function AppShell({ children }: { children: ReactNode }) {
+  const [mobileOpen, setMobileOpen] = useState(false)
+  const [coursePanel, setCoursePanel] = useState<CoursePanelSelection | null>(null)
+  const [openUserMenu, setOpenUserMenu] = useState<UserMenuPlacement | null>(null)
+
+  const location = useLocation()
+  const { theme, toggleTheme } = useTheme()
+  const { profile, courses } = useAppData()
+
+  const routeCourseId = location.pathname.match(/^\/cursos\/([^/]+)/)?.[1]
+  const selectedCourse = courses.find((course) => course.id === routeCourseId) ?? courses[0]
+  const routeSection = location.pathname.match(/^\/cursos\/[^/]+\/(.*)$/)?.[1]
+  const sectionName = routeSection === 'examenes' ? 'Exámenes' : routeSection === 'materiales' ? 'Materiales' : routeSection === 'roadmap' ? 'Plan de estudio' : routeSection === 'grafo' ? 'Mapa de conceptos' : routeSection === 'chat' ? 'Chat' : routeSection?.startsWith('examen/') ? 'Exámenes' : undefined
+  const panelCourse = courses.find(
+    (course) => course.id === coursePanel?.courseId,
   )
 
-  const close = () => setMobileOpen(false)
+  const name = profile?.displayName ?? 'Cargando perfil…'
+  const initials = getInitials(name)
+
+  const closeUserMenu = useCallback(() => setOpenUserMenu(null), [])
+
+  function toggleUserMenu(placement: UserMenuPlacement) {
+    setOpenUserMenu((current) => current === placement ? null : placement)
+  }
+
+  function handleLogout() {
+    closeUserMenu()
+    void logout()
+  }
+
+  function closeSidebar() {
+    setMobileOpen(false)
+    closeUserMenu()
+  }
+
+  function openCoursePanel(courseId: string, action: CourseAction) {
+    closeSidebar()
+    setCoursePanel({ courseId, action })
+  }
+
+  function closeCoursePanel() {
+    setCoursePanel(null)
+  }
 
   return (
     <div className="app-shell">
       <aside className={`sidebar ${mobileOpen ? 'sidebar-open' : ''}`}>
-        <Link to="/" className="brand" onClick={close}>
+        <Link to="/" className="brand" onClick={closeSidebar}>
           <span className="brand-mark">
             t<span>·</span>
           </span>
-
           <span className="brand-name">
             tutor<span>ia</span>
             <small>Aprende a tu ritmo</small>
@@ -44,63 +88,65 @@ export function AppShell({ children }: { children: ReactNode }) {
         </Link>
 
         <nav className="main-nav" aria-label="Navegación principal">
-          <NavLink to="/" end onClick={close}>
+          <NavLink to="/" end onClick={closeSidebar}>
             ⌂ <span>Inicio</span>
           </NavLink>
-
-          <NavLink
-            to={courses[0] ? `/cursos/${courses[0].id}` : '/'}
-            onClick={close}
-          >
-            ◉ <span>Mi tutor</span>
-          </NavLink>
-
-          <NavLink to="/materiales" onClick={close}>
-            ▤ <span>Materiales</span>
-            <b className="nav-count">{materialCount}</b>
-          </NavLink>
         </nav>
 
-        <div className="side-label courses-label">
-          Mis cursos
-
-          <NavLink to="/cursos/crear" onClick={close}>
-            <Plus size={16} strokeWidth={2} />
-          </NavLink>
+        <div className="sidebar-navigation">
+          <CourseNavigation
+            courses={courses}
+            onNavigate={closeSidebar}
+            onAction={openCoursePanel}
+          />
+          {selectedCourse && (
+            <SelectedCourseNavigation
+              key={selectedCourse.id}
+              course={selectedCourse}
+              onNavigate={closeSidebar}
+            />
+          )}
         </div>
-
-        <nav className="course-nav">
-          {courses.map((course) => (
-            <NavLink
-              to={`/cursos/${course.id}`}
-              key={course.id}
-              onClick={close}
-            >
-              <i className={`course-dot ${course.color}-dot`} />
-              {course.name}
-            </NavLink>
-          ))}
-        </nav>
 
         <div className="sidebar-spacer" />
 
         <div className="sidebar-profile">
-          <div className="avatar">
-            {initials || '·'}
-          </div>
-
-          <div>
-            <strong>{name}</strong>
-            <small>{profile?.role}</small>
-          </div>
+          <UserMenu
+            placement="sidebar"
+            name={name}
+            initials={initials}
+            email={profile?.email}
+            nickname={profile?.nickname}
+            role={profile?.role}
+            open={openUserMenu === 'sidebar'}
+            onToggle={() => toggleUserMenu('sidebar')}
+            onClose={closeUserMenu}
+            onLogout={handleLogout}
+            onSettings={closeSidebar}
+          />
         </div>
       </aside>
+
+      {panelCourse && coursePanel?.action === 'share' && (
+        <CourseInvitationPanel
+          key={panelCourse.id}
+          course={panelCourse}
+          onClose={closeCoursePanel}
+        />
+      )}
+      {panelCourse && coursePanel?.action === 'settings' && (
+        <CourseSettingsPanel
+          key={panelCourse.id}
+          course={panelCourse}
+          onClose={closeCoursePanel}
+        />
+      )}
 
       {mobileOpen && (
         <button
           className="mobile-scrim"
           aria-label="Cerrar menú"
-          onClick={close}
+          onClick={closeSidebar}
         />
       )}
 
@@ -114,14 +160,10 @@ export function AppShell({ children }: { children: ReactNode }) {
             ☰
           </button>
 
-          <div className="breadcrumb">
-            Mi espacio <b>/</b> <strong>Aprendizaje</strong>
-          </div>
+          {selectedCourse && routeCourseId && <CourseBreadcrumb courseId={selectedCourse.id} courseName={selectedCourse.name} current={sectionName} backTo={sectionName ? `/cursos/${selectedCourse.id}` : '/'} />}
+          {(!selectedCourse || !routeCourseId) && <div className="breadcrumb">Mi espacio <b>/</b> <strong>Aprendizaje</strong></div>}
 
           <div className="top-actions">
-            <button className="logout-button" type="button" onClick={() => void logout()}>
-              Cerrar sesión
-            </button>
             <button
               className="icon-button"
               onClick={toggleTheme}
@@ -131,15 +173,21 @@ export function AppShell({ children }: { children: ReactNode }) {
               {theme === 'latte' ? '☾' : '☼'}
             </button>
 
-            <span className="avatar">
-              {initials || '·'}
-            </span>
+            <UserMenu
+              placement="topbar"
+              name={name}
+              initials={initials}
+              email={profile?.email}
+              nickname={profile?.nickname}
+              open={openUserMenu === 'topbar'}
+              onToggle={() => toggleUserMenu('topbar')}
+              onClose={closeUserMenu}
+              onLogout={handleLogout}
+            />
           </div>
         </header>
 
-        <div className="page-content">
-          {children}
-        </div>
+        <div className="page-content">{children}</div>
       </main>
     </div>
   )

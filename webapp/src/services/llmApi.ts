@@ -1,7 +1,9 @@
-import type { JsonApiResponse, MessageDto } from '../types'
+import type { ConversationSummaryDto, JsonApiResponse, MessageDto } from '../types'
 import { authorizedFetch } from './authApi'
 import { responseError } from './utils'
 import { iterateConversationMessagePages } from './conversationApi'
+
+const DEADLINE = 180_000
 
 interface AskRequest {
   question: string
@@ -73,18 +75,32 @@ export async function sendPrompt(
   return result
 }
 
+export async function startConversation(courseId: string): Promise<ConversationSummaryDto> {
+  const response = await authorizedFetch(
+    `/api/v1/courses/${toApiCourseId(courseId)}/conversations/start`,
+    { method: 'POST' },
+  )
+  if (!response.ok) throw new Error(await responseError(response, 'No se pudo iniciar un chat nuevo.'))
+  const result: unknown = await response.json()
+  if (!result || typeof result !== 'object' || !('data' in result) || !result.data || typeof result.data !== 'object' || !('id' in result.data)) {
+    throw new Error('El servidor devolvió un chat con formato inválido.')
+  }
+  return result.data as ConversationSummaryDto
+}
+
 export async function waitForAssistant(
   courseId: string,
   conversationId: string,
   jobId: string,
   messageId: string,
 ): Promise<MessageDto> {
-  const deadline = Date.now() + 180_000
+  const deadline = Date.now() + DEADLINE
   while (Date.now() < deadline) {
     const jobResponse = await authorizedFetch(
       `/api/v1/courses/${toApiCourseId(courseId)}/jobs/${jobId}`,
     )
     if (!jobResponse.ok) throw new Error(await responseError(jobResponse, 'No se pudo consultar la respuesta.'))
+
     const job = (await jobResponse.json()) as JobResponse
     if (job.data.state === 'failed') throw new Error('El tutor no pudo generar una respuesta.')
     if (job.data.state === 'succeeded') {
@@ -111,10 +127,10 @@ function isAcceptedResponse(
   const data = value.data
   return Boolean(
     data &&
-      typeof data === 'object' &&
-      'conversationId' in data && typeof data.conversationId === 'string' &&
-      'messageId' in data && typeof data.messageId === 'string' &&
-      'jobId' in data && typeof data.jobId === 'string',
+    typeof data === 'object' &&
+    'conversationId' in data && typeof data.conversationId === 'string' &&
+    'messageId' in data && typeof data.messageId === 'string' &&
+    'jobId' in data && typeof data.jobId === 'string',
   )
 }
 

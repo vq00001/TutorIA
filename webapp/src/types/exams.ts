@@ -17,6 +17,7 @@ export interface ExamSummary {
 
 export interface ExamQuestion {
   id: string
+  optionIds?: string[]
   type: ExamQuestionType
   topic: string
   prompt: string
