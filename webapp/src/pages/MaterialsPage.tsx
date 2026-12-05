@@ -4,9 +4,9 @@ import { Link, useParams } from 'react-router-dom'
 
 import { MaterialDropzone } from '../components/materials/MaterialDropzone'
 import { MaterialList } from '../components/materials/MaterialList'
-import { PageHeading } from '../components/ui/PageHeading'
 import { useAppData } from '../contexts/AppDataContext'
 import { compatible_file_formats, isSupportedFile } from '../types'
+import { CourseBreadcrumb } from '../components/ui/CourseBreadcrumb'
 
 export function MaterialsPage() {
   const { courseId } = useParams()
@@ -78,13 +78,10 @@ export function MaterialsPage() {
 
   return (
     <div className="materials-page">
-      <div className="page-breadcrumb"><Link to={`/cursos/${course?.id ?? ''}`}><ArrowLeft size={14} /> Volver al curso</Link><span>/</span><span>Materiales</span></div>
-
-      <PageHeading
-        eyebrow="TU BIBLIOTECA DE ESTUDIO"
-        title={course ? `Materiales de ${course.name}` : 'Materiales del curso'}
-        description="Consulta y organiza los apuntes de este curso."
-      />
+      <header className="materials-page-header roadmap-header">
+        <div><span className="eyebrow">TU BIBLIOTECA DE ESTUDIO</span><h1>Materiales</h1><p>Consulta y organiza los apuntes de {course?.name ?? 'este curso'}.</p></div>
+        {course && <Link className="roadmap-back-link" to={`/cursos/${course.id}`}><ArrowLeft size={15} /> Volver al curso</Link>}
+      </header>
 
       <div className="materials-layout">
         <main>

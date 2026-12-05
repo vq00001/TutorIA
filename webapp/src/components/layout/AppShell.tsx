@@ -17,6 +17,7 @@ import { logout } from '../../services/authApi'
 import { CHAT_HISTORY_LIMIT, startStudySession } from '../../services/databaseApi'
 import { getStudyConversationIds } from '../../services/studyConversations'
 import { UserMenu } from './UserMenu'
+import { CourseBreadcrumb } from '../ui/CourseBreadcrumb'
 
 export function AppShell({ children }: { children: ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false)
@@ -41,6 +42,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const routeCourseId = location.pathname.match(/^\/cursos\/([^/]+)/)?.[1]
   const activeConversationId = new URLSearchParams(location.search).get('conversation')
   const selectedCourse = courses.find((course) => course.id === routeCourseId) ?? courses[0]
+  const routeSection = location.pathname.match(/^\/cursos\/[^/]+\/(.*)$/)?.[1]
+  const sectionName = routeSection === 'examenes' ? 'Exámenes' : routeSection === 'materiales' ? 'Materiales' : routeSection === 'roadmap' ? 'Plan de estudio' : routeSection === 'grafo' ? 'Mapa de conceptos' : routeSection === 'chat' ? 'Chat' : routeSection?.startsWith('examen/') ? 'Exámenes' : undefined
   const roadmapClasses = selectedCourse
     ? (graphsByCourse[selectedCourse.id]?.nodes ?? []).map((item, index) => {
       const [key, attributes] = Array.isArray(item) ? item : [item.key, item.attributes]
@@ -193,6 +196,14 @@ export function AppShell({ children }: { children: ReactNode }) {
               Materiales
             </NavLink>
 
+            <NavLink
+              to={`/cursos/${selectedCourse.id}/examenes`}
+              onClick={close}
+            >
+              <ExamIcon size={15} />
+              Exámenes
+            </NavLink>
+
             <div className="sidebar-expandable-row">
               <NavLink
                 to={`/cursos/${selectedCourse.id}/roadmap`}
@@ -231,14 +242,6 @@ export function AppShell({ children }: { children: ReactNode }) {
                 )}
               </div>
             )}
-
-            <NavLink
-              to={`/cursos/${selectedCourse.id}/examenes`}
-              onClick={close}
-            >
-              <ExamIcon size={15} />
-              Exámenes
-            </NavLink>
 
             <div className="sidebar-expandable-row">
               <NavLink
@@ -322,9 +325,8 @@ export function AppShell({ children }: { children: ReactNode }) {
             ☰
           </button>
 
-          <div className="breadcrumb">
-            Mi espacio <b>/</b> <strong>Aprendizaje</strong>
-          </div>
+          {selectedCourse && routeCourseId && <CourseBreadcrumb courseId={selectedCourse.id} courseName={selectedCourse.name} current={sectionName} backTo={sectionName ? `/cursos/${selectedCourse.id}` : '/'} />}
+          {(!selectedCourse || !routeCourseId) && <div className="breadcrumb">Mi espacio <b>/</b> <strong>Aprendizaje</strong></div>}
 
           <div className="top-actions">
             <button

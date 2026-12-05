@@ -6,6 +6,7 @@ import { useAppData } from '../contexts/AppDataContext'
 import { listStudySessions, startStudySession, type StudySession } from '../services/databaseApi'
 import type { GraphologyExport } from '../types'
 import { GraphProposalPanel } from '../components/graph/GraphProposalPanel'
+import { CourseBreadcrumb } from '../components/ui/CourseBreadcrumb'
 
 
 function conceptsFromGraph(graph?: GraphologyExport) {
@@ -117,14 +118,6 @@ export function RoadmapPage() {
   return (
     <section className="roadmap-page">
       {/* Navegación */}
-      <div className="page-breadcrumb">
-        <Link to={`/cursos/${course.id}`}>
-          <ArrowLeft size={14} /> {course.name}
-        </Link>
-        <span>/</span>
-        <span>Plan de estudio</span>
-      </div>
-
       {/* Encabezado */}
       <header className="roadmap-header">
         <div>

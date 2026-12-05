@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useAppData } from '../contexts/AppDataContext'
 import { getStudyConversationIds } from '../services/studyConversations'
 import { ExamIcon } from '../styles/icons'
+import { CourseBreadcrumb } from '../components/ui/CourseBreadcrumb'
 
 const destinations = [
   { title: 'Conversaciones', description: 'Continúa aprendiendo con tu tutor personal.', label: 'Abrir chats', icon: MessageCircle, href: (id: string, lastConversationId?: string) => `/cursos/${id}/chat${lastConversationId ? `?conversation=${encodeURIComponent(lastConversationId)}` : ''}` },
@@ -84,8 +85,6 @@ export function CoursePage() {
 
   return (
     <section className="course-page">
-      <div className="page-breadcrumb"><Link to="/"><ArrowLeft size={14} /> Mis cursos</Link><span>/</span><span>{course.name}</span></div>
-
       <header className={`course-hero ${course.color}-course-hero`}>
         <div className="course-hero-top">
           <span className={`course-emblem ${course.color}-emblem`}>{course.icon}</span>

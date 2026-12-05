@@ -654,6 +654,21 @@ label select {
   color: var(--mauve);
 }
 
+.course-navigation { display:flex; align-items:center; justify-content:space-between; gap:14px; margin:0 0 16px; }
+.topbar .course-breadcrumb { flex:1; min-width:0; }
+.course-breadcrumb { display:flex; align-items:center; flex-wrap:wrap; gap:9px; color:var(--text-muted); font-size:12px; }
+.course-breadcrumb a { color:var(--mauve); font-weight:700; text-decoration:none; }
+.course-breadcrumb a:hover { text-decoration:underline; }
+.course-breadcrumb [aria-current="page"] { color:var(--text-strong); font-weight:700; }
+.course-back-button { display:inline-flex; align-items:center; justify-content:center; gap:7px; min-height:38px; padding:8px 13px; border:1px solid color-mix(in srgb,var(--mauve) 35%,var(--border)); border-radius:10px; background:var(--surface); color:var(--mauve); font-size:12px; font-weight:750; cursor:pointer; white-space:nowrap; }
+.course-back-button:hover { background:color-mix(in srgb,var(--mauve) 9%,var(--surface)); }
+.course-back-button:focus-visible,.course-breadcrumb a:focus-visible { outline:3px solid color-mix(in srgb,var(--mauve) 45%,transparent); outline-offset:2px; }
+.course-hero .course-navigation { position:relative; z-index:2; margin-bottom:22px; }
+.course-hero .course-breadcrumb a,.course-hero .course-breadcrumb [aria-current="page"] { color:var(--text-strong); }
+.course-hero .course-back-button { border-color:var(--border); }
+@media(max-width:520px) { .course-navigation { align-items:flex-start; } .course-back-button { min-height:42px; } }
+@media(max-width:760px) { .topbar .course-breadcrumb { gap:5px; font-size:10px; } }
+
 /* Course overview */
 .course-page { max-width: 1120px; margin: 0 auto; padding-bottom: 36px; }
 .course-page > .page-breadcrumb { display: flex; align-items: center; gap: 9px; margin: 9px 0 18px; }
@@ -1613,6 +1628,11 @@ label select {
 .materials-page > .page-breadcrumb {
   margin-bottom: 17px;
 }
+.materials-page { max-width:1200px; margin:0 auto; padding:6px 8px 34px; }
+.materials-page-header { margin-bottom:17px; }
+.materials-page-header h1 { margin:5px 0 6px; color:var(--text-strong); font:700 25px Manrope,sans-serif; }
+.materials-page-header p { margin:0; color:var(--text-muted); font-size:13px; }
+.materials-page .materials-layout { margin-top:17px; }
 
 .materials-page .page-heading {
   margin-top: 0;

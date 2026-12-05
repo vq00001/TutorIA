@@ -8,6 +8,7 @@ import { useAppData } from '../contexts/AppDataContext'
 import { updateStudySession } from '../services/databaseApi'
 import { getStudyConversation, rememberStudyConversation } from '../services/studyConversations'
 import { chooseIcon } from '../styles/icons'
+import { CourseBreadcrumb } from '../components/ui/CourseBreadcrumb'
 
 const KnowledgeGraph = lazy(() =>
   import('../components/graph/KnowledgeGraph').then((module) => ({
@@ -123,10 +124,6 @@ export function ChatPage() {
 
   return (
     <div className="chat-page">
-      <div className="page-breadcrumb">
-        <Link to={`/cursos/${course.id}`}><ArrowLeft size={14} /> Volver al curso</Link> / Chat
-      </div>
-
       {/* Course heading */}
       <div className="chat-page-heading">
 

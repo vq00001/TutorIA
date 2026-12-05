@@ -1,16 +1,14 @@
 
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { ArrowLeft, BookOpenCheck } from 'lucide-react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 
 import { ExamBuilder } from '../components/exams/ExamBuilder'
 import { ExamCard } from '../components/exams/ExamCard'
 import { useAppData } from '../contexts/AppDataContext'
 import {
   loadCourseExams,
-  loadCourseTopics,
-  rescheduleExam,
-} from '../data/exams'
+} from '../services/examsApi'
 import type { ExamSummary } from '../types/exams'
 
 const KnowledgeGraph = lazy(() =>
@@ -25,12 +23,12 @@ type ExamTab = 'upcoming' | 'history'
 export function ExamPage() {
   const { courseId = '' } = useParams()
   const { status, courses, graphsByCourse, loadError } = useAppData()
+  const navigate = useNavigate()
 
   const course = courses.find((item) => item.id === courseId)
 
   const [tab, setTab] = useState<ExamTab>('upcoming')
   const [exams, setExams] = useState<ExamSummary[]>([])
-  const [topics, setTopics] = useState<string[]>([])
   const [notice, setNotice] = useState('')
 
   // Carga de exámenes y temas del curso.
@@ -38,12 +36,8 @@ export function ExamPage() {
     if (!courseId) return
 
     // La UI consume funciones asíncronas; al conectar el backend se conserva este contrato.
-    void Promise.all([
-      loadCourseExams(courseId),
-      loadCourseTopics(courseId),
-    ]).then(([loadedExams, loadedTopics]) => {
+    void loadCourseExams(courseId).then((loadedExams) => {
       setExams(loadedExams)
-      setTopics(loadedTopics)
     })
   }, [courseId])
 
@@ -80,47 +74,41 @@ export function ExamPage() {
   }
 
   const graph = graphsByCourse[course.id]
+  const topics = useMemo(() => (graph?.nodes ?? []).map((item) => {
+    const [key, attributes] = Array.isArray(item) ? item : [item.key, item.attributes]
+    const attrs = attributes ?? {}
+    return String(attrs.label ?? attrs.name ?? attrs.title ?? key)
+  }), [graph])
 
   // Agrega un examen personal a la lista.
-  const handleGenerate = (exam: ExamSummary) => {
-    setExams((current) => [exam, ...current])
-    setNotice(
-      'Tu examen personal está listo y ya aparece en Próximos y sugeridos.',
-    )
-    setTab('upcoming')
+  const handleGenerate = (examId: string, _attemptId: string) => {
+    navigate(`/cursos/${course.id}/examen/${examId}?attempt=${encodeURIComponent(_attemptId)}`)
   }
 
   // Reprograma un examen para dentro de una semana.
-  const handleReschedule = (exam: ExamSummary) => {
-    const scheduledAt = new Date(
-      Date.now() + 7 * 24 * 60 * 60 * 1000,
-    ).toISOString()
-
-    void rescheduleExam(exam.id, scheduledAt).then(() => {
-      setExams((current) =>
-        current.map((item) =>
-          item.id === exam.id ? { ...item, scheduledAt } : item,
-        ),
-      )
-
-      setNotice(
-        `“${exam.title}” se reprogramó para dentro de una semana.`,
-      )
-    })
-  }
+  // const handleReschedule = (exam: ExamSummary) => {
+  //   const scheduledAt = new Date(
+  //     Date.now() + 7 * 24 * 60 * 60 * 1000,
+  //   ).toISOString()
+  //
+  //   void rescheduleExam(exam.id, scheduledAt).then(() => {
+  //     setExams((current) =>
+  //       current.map((item) =>
+  //         item.id === exam.id ? { ...item, scheduledAt } : item,
+  //       ),
+  //     )
+  //
+  //     setNotice(
+  //       `“${exam.title}” se reprogramó para dentro de una semana.`,
+  //     )
+  //   })
+  // }
 
   return (
     <section className="exam-page">
       {/* Navegación */}
-      <div className="page-breadcrumb">
-        <Link to={`/cursos/${course.id}`}>
-          <ArrowLeft size={13} /> {course.name}
-        </Link>
-        <span>/</span> Exámenes
-      </div>
-
       {/* Encabezado */}
-      <header className="exam-page-heading">
+      <header className="exam-page-heading roadmap-header">
         <div>
           <span className="eyebrow">PRACTICA Y MIDE TU AVANCE</span>
           <h1>Exámenes</h1>
@@ -128,10 +116,7 @@ export function ExamPage() {
             Revisa tus evaluaciones y prepara una práctica a tu medida.
           </p>
         </div>
-
-        <span className={`course-emblem ${course.color}-emblem`}>
-          {course.icon}
-        </span>
+        <Link className="roadmap-back-link" to={`/cursos/${course.id}`}><ArrowLeft size={15} /> Volver al curso</Link>
       </header>
 
       {/* Contenido principal */}
@@ -204,7 +189,7 @@ export function ExamPage() {
                 key={exam.id}
                 exam={exam}
                 courseId={course.id}
-                onReschedule={handleReschedule}
+              // onReschedule={handleReschedule}
               />
             ))}
           </div>
