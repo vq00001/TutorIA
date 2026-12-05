@@ -1,8 +1,14 @@
 import type {
   ChatMessageDto,
+  ConversationSummaryDto,
   Course,
+  CourseInvitation,
+  CourseMember,
+  CourseMemberUpdate,
   DashboardSummary,
   GraphologyExport,
+  InvitationDecision,
+  InvitationResult,
   JsonApiResponse,
   MaterialDto,
   MessageDto,
@@ -15,6 +21,7 @@ import { responseError } from './utils'
 import { iterateConversationMessagePages } from './conversationApi'
 
 const API_BASE_URL = '/api/v1'
+export const CHAT_HISTORY_LIMIT = 8
 
 export interface GraphProposal {
   schemaVersion: number
@@ -25,6 +32,39 @@ export interface GraphProposal {
   nodes: { ref: string; label: string; description: string; sources: unknown[] }[]
   edges: { sourceRef: string; targetRef: string; reason: string }[]
   merges: { fromLabels: string[]; toRef: string; reason: string }[]
+}
+
+export interface StudySession {
+  id: string
+  courseId: string
+  startedAt: string
+  lastHeartbeatAt: string
+  endedAt: string | null
+  activeSeconds: number
+}
+
+export async function listStudySessions(courseId: string): Promise<StudySession[]> {
+  const response = await request<JsonApiResponse<StudySession[]>>(
+    `/courses/${encodeURIComponent(courseId)}/study-sessions?limit=100`,
+    'No se pudo cargar el progreso de estudio.',
+  )
+  return response.data
+}
+
+export async function startStudySession(courseId: string): Promise<StudySession> {
+  const response = await request<JsonApiResponse<StudySession>>(
+    `/courses/${encodeURIComponent(courseId)}/study-sessions`,
+    'No se pudo iniciar la sesión de estudio.', { method: 'POST' },
+  )
+  return response.data
+}
+
+export async function updateStudySession(courseId: string, sessionId: string, action: 'heartbeat' | 'finish'): Promise<StudySession> {
+  const response = await request<JsonApiResponse<StudySession>>(
+    `/courses/${encodeURIComponent(courseId)}/study-sessions/${encodeURIComponent(sessionId)}/${action}`,
+    'No se pudo actualizar la sesión de estudio.', { method: 'POST' },
+  )
+  return response.data
 }
 
 export async function previewCourseGraph(courseId: string, text: string, title: string, targetConcepts: number | null): Promise<GraphProposal> {
@@ -66,12 +106,22 @@ export async function applyCourseGraph(courseId: string, proposal: GraphProposal
 /** Adapter boundary between the UI DTOs and the backend API contract. */
 export interface TutorIADataApi {
   getStudentProfile(): Promise<JsonApiResponse<StudentProfile>>
+  updateStudentProfile(displayName: string): Promise<JsonApiResponse<StudentProfile>>
   getDashboardSummary(): Promise<JsonApiResponse<DashboardSummary>>
   getCourses(): Promise<JsonApiResponse<Course[]>>
+  getCourse(courseId: string): Promise<JsonApiResponse<Course>>
   createCourse(course: NewCourse): Promise<JsonApiResponse<Course>>
-  deleteCourse(courseId: string): Promise<void>
+  updateCourse(courseId: string, course: NewCourse, rowVersion: number): Promise<JsonApiResponse<Course>>
+  deleteCourse(courseId: string): Promise<JsonApiResponse<{ requestId: string; status: string }>>
+  inviteCourseMember(courseId: string, email: string): Promise<void>
+  getInvitations(): Promise<JsonApiResponse<CourseInvitation[]>>
+  respondToInvitation(invitationId: string, decision: InvitationDecision): Promise<JsonApiResponse<InvitationResult>>
+  getCourseMembers(courseId: string): Promise<JsonApiResponse<CourseMember[]>>
+  updateCourseMember(courseId: string, userId: string, update: CourseMemberUpdate): Promise<void>
+  leaveCourse(courseId: string): Promise<void>
   getCourseMaterials(courseId: string): Promise<JsonApiResponse<MaterialDto[]>>
   getCourseMessages(courseId: string): Promise<JsonApiResponse<ChatMessageDto[]>>
+  getCourseConversations(courseId: string): Promise<JsonApiResponse<ConversationSummaryDto[]>>
   getCourseGraph(courseId: string): Promise<JsonApiResponse<GraphologyExport>>
   createCourseMaterials(courseId: string, files: File[]): Promise<JsonApiResponse<MaterialDto[]>>
   deleteCourseMaterial(courseId: string, materialId: string): Promise<JsonApiResponse<{ deleted: boolean }>>
@@ -79,6 +129,8 @@ export interface TutorIADataApi {
 
 interface ApiUser {
   id: string
+  nickname: string
+  email: string
   displayName: string
   role?: string
 }
@@ -89,6 +141,7 @@ interface ApiDocument {
   name: string
   size: number
   uploadedAt: string
+  uploadedById: string
   status: 'queued' | 'processing' | 'ready' | 'failed'
 }
 
@@ -97,6 +150,19 @@ interface DocumentPage {
   nextCursor: { afterCreatedAt: string; afterId: string } | null
 }
 
+interface ApiMessage {
+  id: string
+  role: 'user' | 'assistant'
+  content: string
+  createdAt: string
+  inReplyTo?: string | null
+  sourceDocuments?: import('../types').SourceDocumentDto[]
+}
+
+interface ConversationPage {
+  data: ConversationSummaryDto[]
+  nextCursor: { beforeUpdatedAt: string; beforeId: string } | null
+}
 interface ApiConversation { id: string }
 
 interface ConversationPage {
@@ -122,13 +188,22 @@ function courseDto(course: Course): Course {
   }
 }
 
+async function checkedRequest(
+  path: string,
+  fallback: string,
+  init?: RequestInit
+): Promise<Response> {
+  const response = await authorizedFetch(`${API_BASE_URL}${path}`, init)
+  if (!response.ok) throw new Error(await responseError(response, fallback))
+  return response
+}
+
 async function request<T>(
   path: string,
   fallback: string,
   init?: RequestInit
 ): Promise<T> {
-  const response = await authorizedFetch(`${API_BASE_URL}${path}`, init)
-  if (!response.ok) throw new Error(await responseError(response, fallback))
+  const response = await checkedRequest(path, fallback, init)
   if (response.status === 204) return undefined as T
   return (await response.json()) as T
 }
@@ -140,13 +215,15 @@ function asMaterial(document: ApiDocument): MaterialDto {
     name: document.name,
     size: document.size,
     addedAt: document.uploadedAt,
+    uploadedById: document.uploadedById,
     status: document.status,
   }
 }
 
-function asChatMessage(message: MessageDto): ChatMessageDto {
+function asChatMessage(message: ApiMessage, conversationId?: string): ChatMessageDto {
   return {
     id: message.id,
+    conversationId,
     role: message.role,
     createdAt: message.createdAt,
     parts: [{ type: 'markdown', content: message.content }],
@@ -159,7 +236,15 @@ export const databaseApi: TutorIADataApi = {
     const response = await request<JsonApiResponse<ApiUser>>(
       '/users/me', 'No se pudo obtener la información del usuario.',
     )
-    return { data: { id: response.data.id, displayName: response.data.displayName, role: response.data.role ?? 'member' } }
+    return { data: { ...response.data, role: response.data.role ?? 'member' } }
+  },
+
+  async updateStudentProfile(displayName) {
+    const response = await request<JsonApiResponse<ApiUser>>(
+      '/users/me', 'No se pudo actualizar el perfil.',
+      { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ displayName }) },
+    )
+    return { data: { ...response.data, role: response.data.role ?? 'member' } }
   },
 
   async getDashboardSummary() {
@@ -182,7 +267,14 @@ export const databaseApi: TutorIADataApi = {
     const response = await request<JsonApiResponse<Course[]>>(
       '/courses?page=1&pageSize=100', 'No se pudieron obtener los cursos.',
     )
-    return { data: response.data.map(courseDto) }
+    return { data: response.data.map(courseDto).reverse() }
+  },
+
+  async getCourse(courseId) {
+    const response = await request<JsonApiResponse<Course>>(
+      `/courses/${encodeURIComponent(courseId)}`, 'No se pudo obtener el curso.',
+    )
+    return { data: courseDto(response.data) }
   },
 
   async createCourse(input) {
@@ -194,21 +286,70 @@ export const databaseApi: TutorIADataApi = {
     return { data: courseDto(response.data) }
   },
 
+  async updateCourse(courseId, input, rowVersion) {
+    const response = await request<JsonApiResponse<Course>>(
+      `/courses/${encodeURIComponent(courseId)}`, 'No se pudo actualizar el curso.', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...input, rowVersion }),
+      },
+    )
+    return { data: courseDto(response.data) }
+  },
+
   async deleteCourse(courseId) {
-    const response = await authorizedFetch(
-      `${API_BASE_URL}/courses/${encodeURIComponent(courseId)}`,
+    return request<JsonApiResponse<{ requestId: string; status: string }>>(
+      `/courses/${encodeURIComponent(courseId)}`, 'No se pudo solicitar la eliminación del curso.',
       { method: 'DELETE' },
     )
-    // Permite reintentar cuando un borrado anterior ya retiró el curso.
-    if (response.status === 404) return
-    if (!response.ok) {
-      throw new Error(await responseError(response, 'No se pudo retirar el curso.'))
-    }
-    const result = await response.json() as JsonApiResponse<{ status: string }>
-    if (result?.data?.status !== 'deletion_pending') {
-      throw new Error('El servidor no confirmó el retiro del curso.')
-    }
   },
+
+  async inviteCourseMember(courseId, email) {
+    // The API intentionally returns an empty 202 for both known and unknown emails.
+    await checkedRequest(
+      `/courses/${encodeURIComponent(courseId)}/invitations`,
+      'No se pudo solicitar la invitación.',
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email.trim().toLowerCase() }) },
+    )
+  },
+
+  async getInvitations() {
+    return request<JsonApiResponse<CourseInvitation[]>>(
+      '/invitations', 'No se pudieron obtener las invitaciones.',
+    )
+  },
+
+  async respondToInvitation(invitationId, decision) {
+    return request<JsonApiResponse<InvitationResult>>(
+      `/invitations/${encodeURIComponent(invitationId)}`,
+      'No se pudo responder a la invitación.',
+      { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ decision }) },
+    )
+  },
+
+  async getCourseMembers(courseId) {
+    return request<JsonApiResponse<CourseMember[]>>(
+      `/courses/${encodeURIComponent(courseId)}/members`,
+      'No se pudieron obtener los miembros del curso.',
+    )
+  },
+
+  async updateCourseMember(courseId, userId, update) {
+    await checkedRequest(
+      `/courses/${encodeURIComponent(courseId)}/members/${encodeURIComponent(userId)}`,
+      'No se pudo actualizar la membresía.',
+      { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(update) },
+    )
+  },
+
+  async leaveCourse(courseId) {
+    await checkedRequest(
+      `/courses/${encodeURIComponent(courseId)}/leave`,
+      'No se pudo abandonar el curso.',
+      { method: 'POST' },
+    )
+  },
+
   async getCourseMaterials(courseId) {
     const documents: ApiDocument[] = []
     let cursor: DocumentPage['nextCursor'] = null
@@ -228,32 +369,57 @@ export const databaseApi: TutorIADataApi = {
     return { data: documents.map(asMaterial) }
   },
 
-  async getCourseMessages(courseId) {
-    const conversations: ApiConversation[] = []
-    let cursor: ConversationPage['nextCursor'] = null
-    do {
-      const query = new URLSearchParams({ limit: '100' })
-      if (cursor) {
-        query.set('beforeUpdatedAt', cursor.beforeUpdatedAt)
-        query.set('beforeId', cursor.beforeId)
-      }
-      const page: ConversationPage = await request<ConversationPage>(
-        `/courses/${encodeURIComponent(courseId)}/conversations?${query}`,
-        'No se pudieron obtener las conversaciones.',
-      )
-      conversations.push(...page.data)
-      cursor = page.nextCursor
-    } while (cursor)
+async getCourseMessages(courseId) {
+  const conversations: ApiConversation[] = []
+  let cursor: ConversationPage['nextCursor'] = null
 
-    const histories = await Promise.all(conversations.map(async (conversation) => {
+  // Obtener todas las conversaciones mediante paginación
+  do {
+    const query = new URLSearchParams({ limit: '100' })
+
+    if (cursor) {
+      query.set('beforeUpdatedAt', cursor.beforeUpdatedAt)
+      query.set('beforeId', cursor.beforeId)
+    }
+
+    const page: ConversationPage = await request<ConversationPage>(
+      `/courses/${encodeURIComponent(courseId)}/conversations?${query}`,
+      'No se pudieron obtener las conversaciones.',
+    )
+
+    conversations.push(...page.data)
+    cursor = page.nextCursor
+  } while (cursor)
+
+  // Obtener todos los mensajes de cada conversación
+  const histories = await Promise.all(
+    conversations.map(async (conversation) => {
       const messages: MessageDto[] = []
-      for await (const page of iterateConversationMessagePages(courseId, conversation.id)) {
+
+      for await (const page of iterateConversationMessagePages(
+        courseId,
+        conversation.id,
+      )) {
         messages.push(...page)
       }
-      return messages
-    }))
-    return { data: histories.flatMap((history) => history.map(asChatMessage)) }
-  },
+
+      return messages.map((message) =>
+        asChatMessage(message, conversation.id)
+      )
+    })
+  )
+
+  return { data: histories.flat() }
+},
+
+async getCourseConversations(courseId) {
+  const response = await request<ConversationPage>(
+    `/courses/${encodeURIComponent(courseId)}/conversations?limit=${CHAT_HISTORY_LIMIT}`,
+    'No se pudieron obtener las conversaciones.',
+  )
+
+  return { data: response.data }
+},
 
   async getCourseGraph(courseId) {
     const response = await request<JsonApiResponse<GraphologyExport>>(

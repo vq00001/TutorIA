@@ -28,7 +28,7 @@ users = Table(
     Column("email", String(254), nullable=False),
     Column("password_hash", Text, nullable=False),
     Column("email_verified_at", DateTime(timezone=True)),
-    Column("status", String(20), nullable=False, server_default="pending"),
+    Column("status", String(20), nullable=False, server_default="active"),
     Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
     CheckConstraint("nickname ~ '^[a-zA-Z0-9_]{3,50}$'", name="users_nickname_format"),
     CheckConstraint("length(btrim(display_name)) > 0", name="users_display_name_present"),
@@ -57,6 +57,9 @@ _current_user_id = func.nullif(func.current_setting("app.user_id", True), "").ca
 def install_users(conn: Connection) -> None:
     """Instala la tabla y concede a la API registro y lectura del perfil propio."""
     users.create(conn, checkfirst=True)
+    # Existing accounts can log in without claiming that their email was verified.
+    conn.exec_driver_sql("ALTER TABLE app.users ALTER COLUMN status SET DEFAULT 'active'")
+    conn.execute(update(users).where(users.c.status == "pending").values(status="active"))
     conn.exec_driver_sql("ALTER TABLE app.users ENABLE ROW LEVEL SECURITY")
     conn.exec_driver_sql("ALTER TABLE app.users FORCE ROW LEVEL SECURITY")
     conn.exec_driver_sql("DROP POLICY IF EXISTS own_profile ON app.users")
@@ -70,9 +73,10 @@ def install_users(conn: Connection) -> None:
     )
 
     conn.exec_driver_sql("DROP POLICY IF EXISTS register_pending_user ON app.users")
+    conn.exec_driver_sql("DROP POLICY IF EXISTS register_active_user ON app.users")
     conn.exec_driver_sql(
-        """CREATE POLICY register_pending_user ON app.users FOR INSERT TO tutoria_api
-        WITH CHECK (status = 'pending' AND email_verified_at IS NULL)"""
+        """CREATE POLICY register_active_user ON app.users FOR INSERT TO tutoria_api
+        WITH CHECK (status = 'active' AND email_verified_at IS NULL)"""
     )
     conn.exec_driver_sql(
         "GRANT INSERT (id, nickname, display_name, email, password_hash) ON app.users TO tutoria_api"
@@ -89,7 +93,7 @@ def install_users(conn: Connection) -> None:
     conn.exec_driver_sql("GRANT UPDATE (display_name) ON app.users TO tutoria_api")
 
 
-def insert_pending_user(
+def insert_active_user(
     conn: Connection,
     *,
     identifier: UUID,
@@ -98,7 +102,7 @@ def insert_pending_user(
     display_name: str,
     password_hash: str,
 ) -> bool:
-    """Inserta una cuenta pendiente. Un conflicto de identidad no modifica la cuenta existente."""
+    """Inserta una cuenta activa sin verificar el correo. Un conflicto de identidad no modifica la cuenta existente."""
     statement = (
         insert(users)
         .values(

@@ -1,0 +1,37 @@
+/* ============================================================
+   14. LOADING, ERRORS AND ACCESSIBILITY
+   ============================================================ */
+
+.visually-hidden {
+  position: absolute;
+
+  width: 1px;
+  height: 1px;
+
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+
+  white-space: nowrap;
+}
+
+.load-error,
+.no-course-card {
+  padding: 18px;
+
+  border: 1px solid var(--border);
+  border-radius: 10px;
+
+  background: var(--surface);
+  color: var(--text-muted);
+
+  font-size: 11px;
+}
+
+.page-loading {
+  display: grid;
+  place-items: center;
+
+  min-height: 180px;
+
+  color: var(--text-muted);
+}

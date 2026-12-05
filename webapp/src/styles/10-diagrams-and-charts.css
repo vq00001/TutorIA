@@ -1,0 +1,63 @@
+/* ============================================================
+   11. DIAGRAMS AND CHARTS
+   ============================================================ */
+
+/* Mermaid diagrams */
+
+.mermaid-output {
+  overflow: auto;
+
+  margin: 12px 0;
+  padding: 10px;
+  background: var(--mantle);
+  text-align: center;
+}
+
+.mermaid-output svg {
+  max-width: 100%;
+  height: auto;
+}
+
+.diagram-error {
+  color: var(--red);
+}
+
+/* Chart cards */
+
+.chart-card {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  margin: 12px 0;
+  padding: 14px 16px 10px;
+
+  border: 1px solid var(--border);
+  border-radius: 10px;
+
+  background: var(--surface);
+}
+
+.chart-card figcaption strong,
+.chart-card figcaption small {
+  display: block;
+}
+
+.chart-card figcaption strong {
+  color: var(--text-strong);
+  font-size: 13px;
+}
+
+.chart-card figcaption small {
+  margin-top: 3px;
+
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
+.chart-area {
+  width: 100%;
+  min-width: 0;
+  height: 190px;
+  margin-top: 8px;
+  overflow: hidden;
+}

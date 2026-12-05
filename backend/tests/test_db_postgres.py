@@ -3,11 +3,11 @@
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import func, insert, select, text
+from sqlalchemy import func, insert, select, text, update
 from sqlalchemy.exc import IntegrityError, ProgrammingError
 
 from backend.api.routes import auth, dependencies
-from db.users import get_current_user, users
+from db.users import get_current_user, install_users, users
 
 
 def test_postgres_has_vector_and_restricted_application_roles(postgres):
@@ -56,7 +56,27 @@ def test_nickname_is_unique_regardless_of_case(postgres):
         _seed_user(postgres, nickname.upper())
 
 
-def test_register_persists_pending_account_through_the_api_role(postgres, monkeypatch):
+def test_install_users_activates_pending_accounts_without_verifying_email(postgres):
+    pending, suspended, deletion_pending = (_seed_user(postgres) for _ in range(3))
+    for identifier, status in [(pending, "pending"), (suspended, "suspended"), (deletion_pending, "deletion_pending")]:
+        postgres.execute(update(users).where(users.c.id == identifier).values(status=status))
+
+    install_users(postgres)
+    install_users(postgres)  # The migration is idempotent.
+
+    records = {
+        row.id: (row.status, row.email_verified_at)
+        for row in postgres.execute(
+            select(users.c.id, users.c.status, users.c.email_verified_at)
+            .where(users.c.id.in_([pending, suspended, deletion_pending]))
+        )
+    }
+    assert records[pending] == ("active", None)
+    assert records[suspended] == ("suspended", None)
+    assert records[deletion_pending] == ("deletion_pending", None)
+
+
+def test_register_persists_active_account_through_the_api_role(postgres, monkeypatch):
     from contextlib import nullcontext
 
     from fastapi.testclient import TestClient
@@ -97,7 +117,7 @@ def test_register_persists_pending_account_through_the_api_role(postgres, monkey
         postgres.execute(select(users).where(users.c.email == payload["email"])).mappings().one()
     )
     assert str(stored["id"]) == first.json()["data"]["id"]
-    assert stored["status"] == "pending"
+    assert stored["status"] == "active"
     assert stored["email_verified_at"] is None
     assert auth.password_hasher.verify(stored["password_hash"], payload["password"])
 
@@ -127,7 +147,7 @@ def test_login_persists_only_token_hash_and_enforces_role_permissions(postgres, 
     assert response.status_code == 200
     session = response.json()["data"]
     assert session["user"]["id"] == registration.json()["data"]["id"]
-    assert session["user"]["status"] == "pending"
+    assert session["user"]["status"] == "active"
     with pytest.raises(ProgrammingError), postgres.begin_nested():
         postgres.execute(select(sessions.c.token_hash))
 

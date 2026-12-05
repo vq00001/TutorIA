@@ -1,0 +1,18 @@
+/* ============================================================
+   3. APPLICATION LAYOUT
+   ============================================================ */
+
+.app-shell {
+  min-height: 100vh;
+}
+
+.main-area {
+  min-height: 100vh;
+  margin-left: 248px;
+}
+
+.page-content {
+  max-width: 1600px;
+  margin: 0 auto;
+  padding: 12px 22px 22px;
+}

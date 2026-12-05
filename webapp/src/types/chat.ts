@@ -30,6 +30,15 @@ export interface ConversationDto {
   updatedAt: string
 }
 
+export interface ConversationSummaryDto {
+  id: string
+  courseId: string
+  title: string
+  status: 'active' | 'closed'
+  createdAt: string
+  updatedAt: string
+}
+
 // FRONTEND
 
 export type MessagePart =
@@ -39,6 +48,7 @@ export type MessagePart =
 
 export interface ChatMessage {
   id: string
+  conversationId?: string
   role: 'user' | 'assistant'
   parts: MessagePart[]
   createdAt: Date

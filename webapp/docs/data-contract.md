@@ -18,6 +18,7 @@ Todas las respuestas usan el sobre `{ "data": recurso }`. Las fechas de la API s
 | `getCourseMaterials(courseId)` | `GET /api/v1/courses/{courseId}/materials` | Materiales de ese curso |
 | `getCourseMessages(courseId)` | `GET /api/v1/courses/{courseId}/messages` | Mensajes iniciales del chat |
 | `getCourseGraph(courseId)` | `GET /api/v1/courses/{courseId}/knowledge-graph` | Exportación Graphology |
+| `listStudySessions(courseId)` | `GET /api/v1/courses/{courseId}/study-sessions?limit=100` | Historial de sesiones de estudio |
 
 ### Perfil
 
@@ -45,6 +46,10 @@ Cada `Course` contiene `id` (clave estable de ruta), `name`, `subject`, `progres
 
 ## Operaciones de escritura
 
+- `startStudySession(courseId)` corresponde a `POST /api/v1/courses/{courseId}/study-sessions`; inicia una sesión o devuelve la sesión abierta del curso. `updateStudySession(courseId, sessionId, 'heartbeat' | 'finish')` usa `POST /study-sessions/{sessionId}/heartbeat` o `/finish`. El API registra tiempo (`startedAt`, `lastHeartbeatAt`, `endedAt`, `activeSeconds`), pero no asocia una sesión a un tema o clase. En el roadmap actual, los temas se toman del grafo de conocimiento y el historial muestra sesiones, no progreso persistido por tema.
+
+- `updateCourse(courseId, course)` corresponde a `PATCH /api/v1/courses/{courseId}`. Envía `{ "rowVersion": number, "name": string, "description": string, "objectives": string }`; `rowVersion` es la versión recibida en el curso y es obligatoria para evitar sobrescribir una edición concurrente. El servidor acepta otros parámetros documentados del curso. Responde `{ "data": CourseData }` con la versión actualizada. Requiere rol `coordinator`; devuelve `403` si el usuario no puede editar, `404` si el curso no existe, `409` si cambió la versión y `422` si la solicitud es inválida.
+- `deleteCourse(courseId)` corresponde a `DELETE /api/v1/courses/{courseId}`. Responde `202 Accepted` con `{ "data": { "requestId": string, "status": "deletion_pending" } }`: confirma que la solicitud se aceptó, no que el borrado terminó. Devuelve `403` por falta de permisos, `404` si el curso no existe y `409` si el curso debe conservar otro coordinador.
 - `createCourseMaterials(courseId, files)` recibe nombre y tamaño de cada `.txt`, y responde un `MaterialDto[]` creado con fecha ISO. Para producción se debe añadir transporte de bytes, almacenamiento y validación; el mock no guarda los contenidos.
 - `deleteCourseMaterial(courseId, materialId)` corresponde a `DELETE /api/v1/courses/{courseId}/materials/{materialId}` y devuelve `{ "data": { "deleted": boolean } }`. El backend debe comprobar que ese material pertenece al curso indicado.
 

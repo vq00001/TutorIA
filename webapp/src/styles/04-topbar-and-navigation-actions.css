@@ -1,0 +1,82 @@
+/* ============================================================
+   5. TOPBAR AND NAVIGATION ACTIONS
+   ============================================================ */
+
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+
+  height: 62px;
+  padding: 0 30px;
+
+  border-bottom: 1px solid var(--border);
+  background: var(--base);
+}
+
+.breadcrumb {
+  margin-right: auto;
+
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.breadcrumb b {
+  margin: 0 9px;
+  color: var(--border-strong);
+}
+
+.breadcrumb strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.top-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.icon-button,
+.mobile-menu {
+  display: grid;
+  place-items: center;
+
+  width: 32px;
+  height: 32px;
+
+  border: 0;
+  border-radius: 8px;
+
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.icon-button:hover,
+.mobile-menu:hover {
+  background: var(--surface-soft);
+  color: var(--mauve);
+}
+
+.avatar {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+
+  width: 34px;
+  height: 34px;
+
+  border-radius: 50%;
+
+  color: #fff;
+  background: var(--mauve);
+
+  font-size: 11px;
+  font-weight: 700;
+}
+
+
+.mobile-menu,
+.mobile-scrim {
+  display: none;
+}
