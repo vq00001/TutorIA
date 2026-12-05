@@ -10,7 +10,7 @@ _OPERATIONS = (
         "record_job_request",
         "body bytea, sources jsonb",
         "bytea, jsonb",
-        "generate_chat', 'generate_exam",
+        "generate_chat', 'generate_exam', 'generate_lesson",
         "app.record_generation_request(job.target_id, body, sources)",
         False,
     ),
@@ -36,6 +36,14 @@ _OPERATIONS = (
         True,
     ),
     (
+        "publish_lesson_job",
+        "rid uuid, material_id uuid, title text, content jsonb",
+        "uuid, uuid, text, jsonb",
+        "generate_lesson",
+        "material_id",
+        True,
+    ),
+    (
         "start_ingestion_job",
         "space uuid, digest bytea, parser text, chunker text, parameters jsonb",
         "uuid, bytea, text, text, jsonb",
@@ -46,8 +54,8 @@ _OPERATIONS = (
     ),
     (
         "publish_ingestion_job",
-        "rid uuid, source_text text, parents jsonb, children jsonb",
-        "uuid, text, jsonb, jsonb",
+        "rid uuid, source_text text, parents jsonb, children jsonb, has_markdown boolean",
+        "uuid, text, jsonb, jsonb, boolean",
         "ingest_document",
         "CASE WHEN app.publish_document_processing_internal(rid, source_text, parents, children) THEN rid END",
         True,
@@ -56,6 +64,9 @@ _OPERATIONS = (
 
 
 def install_job_results(conn: Connection) -> None:
+    conn.exec_driver_sql(
+        "DROP FUNCTION IF EXISTS app.publish_ingestion_job(uuid, uuid, uuid, text, jsonb, jsonb)"
+    )
     conn.exec_driver_sql(
         f"""CREATE OR REPLACE FUNCTION app.lock_job_result(jid uuid, token uuid, kinds text[])
         RETURNS app.jobs
@@ -131,7 +142,39 @@ def install_job_results(conn: Connection) -> None:
         signature = f"app.{name}(uuid, uuid, {types})"
         conn.exec_driver_sql(f"REVOKE ALL ON FUNCTION {signature} FROM PUBLIC, tutoria_api")
         conn.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {signature} TO tutoria_worker")
+    _install_lesson_job_read(conn)
     _install_job_cleanup(conn)
+
+
+def _install_lesson_job_read(conn: Connection) -> None:
+    conn.exec_driver_sql("""
+        CREATE OR REPLACE FUNCTION app.read_lesson_job_context(jid uuid, token uuid) RETURNS jsonb
+        LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+        AS $$
+        DECLARE
+            job app.jobs := app.lock_job_result(jid, token, ARRAY['generate_lesson']);
+            actor text := current_setting('app.user_id', true);
+            context jsonb;
+            model text;
+        BEGIN
+            PERFORM set_config('app.user_id', job.requested_by::text, true);
+            SELECT app.read_lesson_context(l.course_id, coalesce(l.concept_id, l.personal_node_id),
+                       CASE WHEN l.concept_id IS NULL THEN 'personal' ELSE 'course' END),
+                   g.model_name
+            INTO context, model
+            FROM app.lesson_requests l JOIN app.generation_runs g ON g.id = l.generation_id
+            WHERE l.generation_id = job.target_id;
+            PERFORM set_config('app.user_id', coalesce(actor, ''), true);
+            IF context IS NULL THEN
+                RETURN NULL;
+            END IF;
+            RETURN jsonb_build_object('context', context, 'model_name', model);
+        END
+        $$
+    """)
+    signature = "app.read_lesson_job_context(uuid, uuid)"
+    conn.exec_driver_sql(f"REVOKE ALL ON FUNCTION {signature} FROM PUBLIC, tutoria_api")
+    conn.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {signature} TO tutoria_worker")
 
 
 def _operation_checks(name: str) -> tuple[str, str]:
@@ -168,8 +211,18 @@ def _operation_checks(name: str) -> tuple[str, str]:
             ) THEN
                 RAISE EXCEPTION 'INVALID_JOB_TARGET' USING ERRCODE = '42501';
             END IF;
-        """,
-            "",
+            """,
+            """
+            IF has_markdown AND result IS NOT NULL THEN
+                UPDATE app.processing_runs r
+                SET markdown_key = regexp_replace(v.storage_key, 'original$', rid::text || '.md')
+                FROM app.document_versions v
+                WHERE r.id = rid AND r.version_id = v.id AND v.storage_key IS NOT NULL;
+                IF NOT FOUND THEN
+                    RAISE EXCEPTION 'DOCUMENT_SOURCE_MISSING' USING ERRCODE = '55000';
+                END IF;
+            END IF;
+            """,
         )
     if name == "publish_chat_job":
         return (
@@ -197,6 +250,26 @@ def _operation_checks(name: str) -> tuple[str, str]:
         """,
             "",
         )
+    if name == "publish_lesson_job":
+        return (
+            """
+            PERFORM FROM app.lesson_requests WHERE generation_id = job.target_id FOR SHARE;
+            IF NOT FOUND THEN
+                RAISE EXCEPTION 'LESSON_NODE_NOT_FOUND' USING ERRCODE = '22023';
+            END IF;
+            IF NOT EXISTS (
+                SELECT FROM app.generation_requests WHERE id = rid AND generation_id = job.target_id
+            ) THEN
+                RAISE EXCEPTION 'INVALID_JOB_REQUEST' USING ERRCODE = '23514';
+            END IF;
+            PERFORM app.store_generated_artifacts(job.course_id, job.target_id,
+                jsonb_build_array(jsonb_build_object('id', material_id, 'kind', 'explanation',
+                    'title', title, 'content', content, 'schema_version', 1)));
+            """,
+            """
+            UPDATE app.generation_runs SET status = 'completed' WHERE id = job.target_id;
+            """,
+        )
     return "", ""
 
 
@@ -209,7 +282,7 @@ def _install_job_cleanup(conn: Connection) -> None:
             IF TG_TABLE_NAME = 'generation_runs' THEN
                 IF NEW.status IN ('cancelled', 'invalidated') THEN
                     DELETE FROM app.jobs WHERE target_id = NEW.id AND course_id = NEW.course_id
-                      AND kind IN ('generate_chat', 'generate_exam')
+                      AND kind IN ('generate_chat', 'generate_exam', 'generate_lesson')
                       AND state IN ('queued', 'running');
                 END IF;
             ELSIF TG_TABLE_NAME = 'documents' THEN

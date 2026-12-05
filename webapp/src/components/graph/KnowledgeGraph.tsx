@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Graph from 'graphology'
 import Sigma from 'sigma'
+import { EdgeArrowProgram } from 'sigma/rendering'
 import type { GraphologyEdgeExport, GraphologyExport, GraphologyNodeExport } from '../../types'
 
 const record = (value: unknown): Record<string, unknown> => value && typeof value === 'object' ? value as Record<string, unknown> : {}
@@ -35,7 +36,18 @@ export function KnowledgeGraph({ data, className = '' }: { data: GraphologyExpor
         const key = String(tuple?.[0] ?? object.key ?? `edge-${index}`); const attrs = record(tuple?.[3] ?? object.attributes)
         if (graph.hasNode(source) && graph.hasNode(target)) graph.addEdgeWithKey(key, source, target, { size: Number(attrs.size ?? 1.5), color: String(attrs.color ?? '#ccd0da'), ...attrs })
       })
-      renderer = new Sigma(graph, container, { renderEdgeLabels: false, defaultNodeColor: '#8839ef', defaultEdgeColor: '#ccd0da', labelColor: { color: getComputedStyle(document.documentElement).getPropertyValue('--text').trim() || '#4c4f69' }, labelSize: 12, labelWeight: '500', stagePadding: 34 })
+      renderer = new Sigma(graph, container, {
+        renderEdgeLabels: false,
+        defaultNodeColor: '#8839ef',
+        defaultEdgeColor: '#ccd0da',
+        defaultEdgeType: 'arrow',
+        edgeProgramClasses: { arrow: EdgeArrowProgram },
+        edgeReducer: (_edge, attributes) => ({ ...attributes, type: 'arrow' }),
+        labelColor: { color: getComputedStyle(document.documentElement).getPropertyValue('--text').trim() || '#4c4f69' },
+        labelSize: 12,
+        labelWeight: '500',
+        stagePadding: 34,
+      })
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'No se pudo cargar el grafo.') }
     return () => renderer?.kill()
   }, [data])

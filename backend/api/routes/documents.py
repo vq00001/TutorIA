@@ -15,12 +15,13 @@ from ...db.courses import get_member_course
 from ...db.documents import (
     delete_document,
     download_document,
+    find_document_id_by_upload_hash,
     get_document_metadata,
     list_documents,
 )
 from ...db.idempotency import run_idempotent
 from ...db.submissions import enqueue_upload
-from ...storage.file_storage import store_uploaded_document
+from ...storage.file_storage import read_file
 from .dependencies import AuthenticatedConnection, ErrorResponse, error_response
 
 router = APIRouter(tags=["Documents"])
@@ -75,6 +76,7 @@ class UploadResult(BaseModel):
     documentId: UUID | None
     jobId: UUID | None
     duplicate: bool
+    existingDocumentId: UUID | None = None
 
 
 class UploadResponse(BaseModel):
@@ -134,7 +136,7 @@ def documents_index(
     "/courses/{courseId}/documents",
     status_code=202,
     response_model=UploadResponse,
-    responses={**_ERRORS, **{code: {"model": ErrorResponse} for code in (403, 409, 413, 415, 429)}},
+    responses={**_ERRORS, **{code: {"model": ErrorResponse} for code in (403, 409, 413, 415, 429, 503)}},
 )
 def documents_upload(
     courseId: UUID,
@@ -183,10 +185,15 @@ def documents_upload(
         batch.append((name, mime, data))
         fingerprint.append([name, mime, sha256(data).hexdigest()])
 
+    def existing_document_id(conn, digest: str) -> str | None:
+        identifier = find_document_id_by_upload_hash(conn, courseId, bytes.fromhex(digest))
+        return str(identifier) if identifier is not None else None
+
     def enqueue_batch(conn):
         deadline = datetime.now(timezone.utc) + timedelta(minutes=15)
-        return [
-            enqueue_upload(
+        results = []
+        for (name, mime, data), (_, _, digest) in zip(batch, fingerprint, strict=True):
+            item = enqueue_upload(
                 conn,
                 courseId,
                 deadline_at=deadline,
@@ -195,8 +202,10 @@ def documents_upload(
                 mime_type=mime,
                 warn_on_duplicate=False,
             )
-            for name, mime, data in batch
-        ]
+            if item["document_id"] is None:
+                item["existing_document_id"] = existing_document_id(conn, digest)
+            results.append(item)
+        return results
 
     try:
         result = run_idempotent(
@@ -216,25 +225,26 @@ def documents_upload(
         if sqlstate == "42501":
             return error_response(403, "UPLOAD_FORBIDDEN", "La cuenta no puede cargar documentos.")
         raise
-    for (name, _mime, data), item in zip(batch, result):
-        if item["document_id"] is not None:
-            store_uploaded_document(
-                course_name=course.name,
-                course_id=courseId,
-                document_id=UUID(item["document_id"]),
-                filename=name,
-                content=data,
-            )
-    return UploadResponse(
-        data=[
+    except OSError:
+        return error_response(
+            503, "DOCUMENT_STORAGE_UNAVAILABLE", "El almacenamiento no está disponible."
+        )
+    uploads = []
+    for item, (_, _, digest) in zip(result, fingerprint, strict=True):
+        duplicate = item["document_id"] is None
+        existing = item.get("existing_document_id")
+        if duplicate and "existing_document_id" not in item:
+            # Las respuestas idempotentes guardadas antes del cambio carecen de esta referencia.
+            existing = existing_document_id(connection, digest)
+        uploads.append(
             UploadResult(
                 documentId=item["document_id"],
                 jobId=item["job_id"],
-                duplicate=item["document_id"] is None,
+                duplicate=duplicate,
+                existingDocumentId=existing,
             )
-            for item in result
-        ]
-    )
+        )
+    return UploadResponse(data=uploads)
 
 
 @router.get(
@@ -274,6 +284,7 @@ def documents_detail(
     response_class=Response,
     responses={
         **_ERRORS,
+        503: {"model": ErrorResponse},
         200: {
             "content": {
                 "application/octet-stream": {"schema": {"type": "string", "format": "binary"}}
@@ -287,9 +298,13 @@ def documents_download(
     original = download_document(connection, courseId, documentId)
     if original is None:
         return _not_found()
+    try:
+        content = read_file(original.storage_key)
+    except OSError:
+        return error_response(503, "DOCUMENT_STORAGE_UNAVAILABLE", "El archivo no está disponible.")
     filename = quote(original.original_name, safe="")
     return Response(
-        content=bytes(original.bytes),
+        content=content,
         media_type="application/octet-stream",
         headers={
             "Content-Disposition": f"attachment; filename*=UTF-8''{filename}",

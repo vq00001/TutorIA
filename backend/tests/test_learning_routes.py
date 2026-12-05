@@ -11,7 +11,7 @@ from db.courses import create_course, memberships
 from .test_courses import _as_user, _user
 
 
-def test_learning_graph_progress_and_private_roadmaps(postgres, monkeypatch):
+def test_learning_graph_progress_and_private_goals(postgres, monkeypatch):
     owner, student = _user(postgres), _user(postgres)
     tokens = {user: issue_session(postgres, user) for user in (owner, student)}
     _as_user(postgres, owner)
@@ -55,6 +55,13 @@ def test_learning_graph_progress_and_private_roadmaps(postgres, monkeypatch):
     assert {row["conceptId"] for row in progress} == {a, b}
     assert all(row["evidenceCount"] == 0 for row in progress)
 
+    personalized = client.get(base + "/knowledge-graph/personalized", headers=peer)
+    assert personalized.status_code == 200
+    assert personalized.json()["data"]["studyOrder"] == [
+        {"nodeId": a, "origin": "course"},
+        {"nodeId": b, "origin": "course"},
+    ]
+
     goals = base + "/learning-goals"
     created = client.post(
         goals, json={"title": "Aprender álgebra", "conceptIds": [b]}, headers=peer
@@ -63,17 +70,11 @@ def test_learning_graph_progress_and_private_roadmaps(postgres, monkeypatch):
     goal = created.json()["data"]["id"]
     assert client.get(goals, headers=peer).json()["data"][0]["conceptIds"] == [b]
     assert client.get(goals, headers=own).json()["data"] == []
-    route = f"{goals}/{goal}/roadmaps"
-    assert client.get(route, headers=own).status_code == 404
-    built = client.post(route, headers=peer)
-    assert built.status_code == 200
-    assert client.post(route, headers=peer).json() == built.json()
-    roadmap = built.json()["data"]["id"]
-    assert client.get(route, headers=peer).json()["data"][0]["id"] == roadmap
-    detail = client.get(f"{route}/{roadmap}", headers=peer).json()["data"]
-    assert [step["conceptId"] for step in detail["steps"]] == [a, b]
     assert (
         client.patch(f"{goals}/{goal}", json={"status": "completed"}, headers=peer).status_code
         == 200
     )
-    assert client.post(route, headers=peer).status_code == 409
+    assert client.get(goals, headers=peer).json()["data"][0]["status"] == "completed"
+    retired = f"{goals}/{goal}/roadmaps"
+    assert client.get(retired, headers=peer).status_code == 404
+    assert client.post(retired, headers=peer).status_code == 404

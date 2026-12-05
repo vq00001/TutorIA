@@ -81,9 +81,11 @@ export function MessageRenderer({
         </button>
       )}
 
-      {message.awaitingResponse && (
-        <div className="response-placeholder">
-          El tutor está escribiendo
+      {(message.processingAttachments || message.awaitingResponse) && (
+        <div className="response-placeholder" role="status">
+          {message.processingAttachments
+            ? 'Procesando adjuntos…'
+            : 'El tutor está escribiendo'}
           <span className="typing-dots"></span>
         </div>
       )}

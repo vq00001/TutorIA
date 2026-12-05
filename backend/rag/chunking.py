@@ -213,7 +213,8 @@ def split_children(
             <= target * 1.3
         )
     ):
-        chunks[-2] = f"{chunks[-2]}\n\n{chunks.pop()}"
+        tail = chunks.pop()
+        chunks[-1] = f"{chunks[-1]}\n\n{tail}"
     return chunks
 
 

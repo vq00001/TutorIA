@@ -5,6 +5,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react'
@@ -13,7 +14,10 @@ import {
   databaseApi,
   type TutorIADataApi,
 } from '../services/databaseApi'
-import { sendPrompt as requestPrompt, startConversation as requestStartConversation, uploadPromptFiles, waitForAssistant } from '../services/llmApi'
+
+import { prepareChatAttachments } from '../services/documentApi'
+import { sendPrompt as requestPrompt, uploadPromptFiles, waitForAssistant } from '../services/llmApi'
+import { prepareCourseMaterials } from '../services/courseMaterials'
 
 import type {
   ChatMessage,
@@ -55,9 +59,10 @@ interface AppDataContextValue {
   sendPrompt: (courseId: string, content: string, files?: File[], conversationId?: string) => Promise<void>
   createConversation: (courseId: string) => Promise<ConversationSummaryDto>
 
-  addCourse: (course: NewCourse) => Promise<Course>
+  addCourse: (course: NewCourse, files?: File[]) => Promise<Course>
   updateCourse: (courseId: string, course: NewCourse) => Promise<Course>
   removeCourse: (courseId: string) => Promise<void>
+
   addMaterials: (courseId: string, files: File[]) => Promise<MaterialFile[]>
   removeMaterial: (courseId: string, materialId: string) => Promise<void>
   refreshMaterials: (courseId: string) => Promise<void>
@@ -129,6 +134,24 @@ export function AppDataProvider({
 
   const [loadError, setLoadError] = useState<string | null>(null)
   const [conversationByCourse, setConversationByCourse] = useState<Record<string, string>>({})
+
+  const courseCleanup = useRef({
+    pendingCleanup: new Set<string>(),
+    cleanupInFlight: new Map<string, Promise<void>>(),
+  })
+
+  const cleanupCourse = useCallback((courseId: string) => {
+    const creation = courseCleanup.current
+    const inFlight = creation.cleanupInFlight.get(courseId)
+    if (inFlight) return inFlight
+
+    const cleanup = Promise.resolve()
+      .then(() => api.deleteCourse(courseId))
+      .then(() => { creation.pendingCleanup.delete(courseId) })
+      .finally(() => { creation.cleanupInFlight.delete(courseId) })
+    creation.cleanupInFlight.set(courseId, cleanup)
+    return cleanup
+  }, [api])
 
   // Initial data loading
 
@@ -241,20 +264,48 @@ export function AppDataProvider({
             conversationId,
             role: 'assistant',
             createdAt: new Date(now.getTime() + 1000),
-            awaitingResponse: true,
+            awaitingResponse: files.length === 0,
+            processingAttachments: files.length > 0,
             parts: [],
           },
         ],
       }))
 
-      try {
-        await uploadPromptFiles(courseId, files)
-        if (files.length) {
-          void api.getCourseMaterials(courseId).then(({ data }) => {
-            setMaterialsByCourse((current) => ({ ...current, [courseId]: data.map(adaptMaterial) }))
-          }).catch(() => undefined)
+ try {
+  if (files.length > 0) {
+    await uploadPromptFiles(courseId, files)
+
+    void api.getCourseMaterials(courseId)
+      .then(({ data }) => {
+        setMaterialsByCourse((current) => ({
+          ...current,
+          [courseId]: data.map(adaptMaterial),
+        }))
+      })
+      .catch(() => undefined)
+
+      await prepareChatAttachments(courseId, files)
+
+          setMessagesByCourse((current) => ({
+            ...current,
+            [courseId]: (current[courseId] ?? []).map((message) => (
+              message.id === placeholderId
+                ? {
+                    ...message,
+                    processingAttachments: false,
+                    awaitingResponse: true,
+                  }
+                : message
+            )),
+          }))
         }
-        const response = await requestPrompt(courseId, content, conversationId ?? conversationByCourse[courseId])
+
+        const response = await requestPrompt(
+          courseId,
+          content,
+          conversationId ?? conversationByCourse[courseId]
+        )
+        
         setConversationByCourse((current) => ({
           ...current,
           [courseId]: response.data.conversationId,
@@ -410,15 +461,40 @@ export function AppDataProvider({
   }, [api])
 
   // Course creation
-  const addCourse = useCallback(async (input: NewCourse) => {
-    const response = await api.createCourse(input)
-    const course = response.data
-    setCourses((current) => [course, ...current])
-    setMaterialsByCourse((current) => ({ ...current, [course.id]: [] }))
-    setMessagesByCourse((current) => ({ ...current, [course.id]: [] }))
-    setGraphsByCourse((current) => ({ ...current, [course.id]: { nodes: [], edges: [] } }))
-    return course
-  }, [api])
+  const addCourse = useCallback(async (input: NewCourse, files: File[] = []) => {
+    const creation = courseCleanup.current
+    let createdCourse: Course | null = null
+    try {
+      // Resuelve compensaciones fallidas sin bloquear otras ingestas activas.
+      for (const pendingId of [...creation.pendingCleanup]) {
+        await cleanupCourse(pendingId)
+      }
+
+      const course = (await api.createCourse(input)).data
+      createdCourse = course
+      const materials = await prepareCourseMaterials(api, course.id, files)
+
+      // Publica el curso solo cuando todos sus materiales están listos.
+      setMaterialsByCourse((current) => ({ ...current, [course.id]: materials.map(adaptMaterial) }))
+      setMessagesByCourse((current) => ({ ...current, [course.id]: [] }))
+      setGraphsByCourse((current) => ({ ...current, [course.id]: { nodes: [], edges: [] } }))
+      setCourses((current) => [course, ...current])
+      return course
+    } catch (error) {
+      if (createdCourse) {
+        creation.pendingCleanup.add(createdCourse.id)
+        try {
+          await cleanupCourse(createdCourse.id)
+        } catch {
+          const reason = error instanceof Error ? error.message : 'No se pudo preparar el curso.'
+          throw new Error(
+            `${reason} No se pudo retirar el curso ${createdCourse.id}. Vuelve a intentar para completar su eliminación.`,
+          )
+        }
+      }
+      throw error
+    }
+  }, [api, cleanupCourse])
 
   const updateCourse = useCallback(async (courseId: string, input: NewCourse) => {
     const current = courses.find((course) => course.id === courseId)

@@ -22,6 +22,7 @@ from .routes import (
     jobs,
     learning,
     learning_gaps,
+    lessons,
     materials,
     study_sessions,
 )
@@ -70,6 +71,7 @@ for router in (
     jobs.router,
     learning.router,
     learning_gaps.router,
+    lessons.router,
     materials.router,
     study_sessions.router,
 ):

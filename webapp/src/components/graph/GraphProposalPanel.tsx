@@ -1,53 +1,162 @@
+import { applyCourseGraph, previewCourseGraph, previewCourseGraphPdf, type GraphProposal } from '../../services/databaseApi'
 import { useState, type FormEvent } from 'react'
-import { applyCourseGraph, previewCourseGraph, type GraphProposal } from '../../services/databaseApi'
 import { authorizedFetch } from '../../services/authApi'
 import type { MaterialFile } from '../../types'
 import { compatible_file_formats } from '../../types'
+type GraphSource = { title: string; text: string; pdf?: File }
 
-export function GraphProposalPanel({ courseId, materials = [], onApplied }: { courseId: string; materials?: MaterialFile[]; onApplied?: () => void }) {
-  const [source, setSource] = useState<{ title: string; text: string } | null>(null)
+const MAX_TEXT_BYTES = 800_000
+const MAX_PDF_BYTES = 20 * 1024 * 1024
+const MAX_TEXT_LENGTH = 200_000
+
+
+export function GraphProposalPanel({
+  courseId,
+  materials = [],
+  onApplied,
+}: {
+  courseId: string
+  materials?: MaterialFile[]
+  onApplied?: () => void
+}) {
+  
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [uploadedFile, setUploadedFile] = useState<File | null>(null)
   const [target, setTarget] = useState('')
   const [proposal, setProposal] = useState<GraphProposal | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-
+  
   async function generate(event: FormEvent) {
     event.preventDefault()
-    setBusy(true); setError(''); setProposal(null)
-    try {
-      const sources = await Promise.all(selectedIds.map(async (id) => {
-        const material = materials.find((item) => item.id === id)
-        if (!material) return null
-        const response = await authorizedFetch(`/api/v1/courses/${encodeURIComponent(courseId)}/documents/${encodeURIComponent(id)}/download`)
-        if (!response.ok) throw new Error(`No se pudo leer ${material.name}.`)
-        return { title: material.name, text: await response.text() }
-      }))
-      if (uploadedFile) sources.push({ title: uploadedFile.name, text: await uploadedFile.text() })
-      const usableSources = sources.filter((item): item is { title: string; text: string } => Boolean(item))
-      if (!usableSources.length) throw new Error('Selecciona al menos un archivo.')
-      const invalidSource = usableSources.find((item) => !item.text.trim() || item.text.length > 200_000)
-      if (invalidSource) throw new Error(`${invalidSource.title} debe contener entre 1 y 200 000 caracteres.`)
-      const proposals = await Promise.all(usableSources.map((item) => previewCourseGraph(courseId, item.text, item.title, target ? Number(target) : null)))
-      setProposal(proposals[0])
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'No se pudo generar el grafo.')
-    } finally { setBusy(false) }
-  }
 
-  async function apply() {
-    if (!proposal) return
-    setBusy(true); setError('')
+    setBusy(true)
+    setError('')
+    setProposal(null)
+
     try {
-      await applyCourseGraph(courseId, proposal)
-      onApplied?.()
+      const targetConcepts = target ? Number(target) : null
+
+      // Procesar archivo PDF por separado
+      if (uploadedFile?.name.toLowerCase().endsWith('.pdf')) {
+        if (selectedIds.length) {
+          throw new Error(
+            'Para generar una propuesta desde un PDF, desmarca los materiales del curso.'
+          )
+        }
+
+        const result = await previewCourseGraphPdf(
+          courseId,
+          uploadedFile,
+          targetConcepts
+        )
+
+        setProposal(result)
+        return
+      }
+
+      // Descargar materiales seleccionados
+      const sources = await Promise.all(
+        selectedIds.map(async (id) => {
+          const material = materials.find((item) => item.id === id)
+
+          if (!material) return null
+
+          const response = await authorizedFetch(
+            `/api/v1/courses/${encodeURIComponent(courseId)}/documents/${encodeURIComponent(id)}/download`
+          )
+
+          if (!response.ok) {
+            throw new Error(`No se pudo leer ${material.name}.`)
+          }
+
+          return {
+            title: material.name,
+            text: await response.text(),
+          }
+        })
+      )
+
+      const usableSources = sources.filter(
+        (item): item is { title: string; text: string } => Boolean(item)
+      )
+
+      // Incorporar archivo de texto subido
+      if (uploadedFile) {
+        usableSources.push({
+          title: uploadedFile.name,
+          text: await uploadedFile.text(),
+        })
+      }
+
+      if (!usableSources.length) {
+        throw new Error('Selecciona al menos un archivo.')
+      }
+
+      // Validar contenido de las fuentes
+      const invalidSource = usableSources.find(
+        (item) =>
+          !item.text.trim() ||
+          item.text.length > MAX_TEXT_LENGTH
+      )
+
+      if (invalidSource) {
+        throw new Error(
+          `${invalidSource.title} debe contener entre 1 y 200 000 caracteres.`
+        )
+      }
+
+      // Combinar los materiales en una sola fuente
+      const combinedText = usableSources
+        .map((item) => `# ${item.title}\n\n${item.text}`)
+        .join('\n\n---\n\n')
+
+      if (combinedText.length > MAX_TEXT_LENGTH) {
+        throw new Error(
+          'El contenido combinado supera los 200 000 caracteres. Reduce la cantidad de materiales seleccionados.'
+        )
+      }
+
+      const result = await previewCourseGraph(
+        courseId,
+        combinedText,
+        'Materiales seleccionados',
+        targetConcepts
+      )
+
+      setProposal(result)
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'No se pudo guardar el grafo.')
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : 'No se pudo generar el grafo.'
+      )
+    } finally {
       setBusy(false)
     }
   }
 
+  async function apply() {
+    if (!proposal) return
+
+    setBusy(true)
+    setError('')
+
+    try {
+      await applyCourseGraph(courseId, proposal)
+      onApplied?.()
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : 'No se pudo guardar el grafo.'
+      )
+    } finally {
+      setBusy(false)
+    }
+  }
+
+ 
   return <section className="graph-proposal">
     <p>Selecciona materiales del curso o añade archivos. Revisa la propuesta antes de guardarla.</p>
     <form onSubmit={(event) => { void generate(event) }}>
@@ -56,8 +165,16 @@ export function GraphProposalPanel({ courseId, materials = [], onApplied }: { co
         const file = event.target.files?.[0]
         setProposal(null); setError(''); setUploadedFile(null)
         if (!file) return
-        if (!/\.(txt|md)$/i.test(file.name) || file.size > 800_000) {
-          setError('Elige un archivo .txt o .md de hasta 800 KB.')
+        if (/\.pdf$/i.test(file.name)) {
+          if (file.size > MAX_PDF_BYTES) {
+            setError('Elige un archivo PDF de hasta 20 MiB.')
+            return
+          }
+          setSource({ title: file.name, text: '', pdf: file })
+          return
+        }
+        if (!/\.(txt|md)$/i.test(file.name) || file.size > MAX_TEXT_BYTES) {
+          setError('Elige un archivo .txt o .md de hasta 800 KB, o un PDF de hasta 20 MiB.')
           return
         }
         setUploadedFile(file)

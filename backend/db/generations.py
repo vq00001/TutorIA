@@ -11,6 +11,7 @@ from sqlalchemy.engine import Connection, RowMapping
 from .processing import chunk_embeddings
 
 metadata = chunk_embeddings.metadata
+_generation_kind_check = "kind IN ('chat', 'exam', 'concepts', 'roadmap_explanation', 'lesson')"
 
 generation_runs = sa.Table(
     "generation_runs",
@@ -34,7 +35,7 @@ generation_runs = sa.Table(
         ondelete="RESTRICT",
     ),
     sa.CheckConstraint(
-        "kind IN ('chat', 'exam', 'concepts', 'roadmap_explanation')",
+        _generation_kind_check,
         name="generation_runs_kind",
     ),
     sa.CheckConstraint(
@@ -200,6 +201,21 @@ def install_generations(conn: Connection) -> None:
         table.create(conn, checkfirst=True)
         conn.exec_driver_sql(f"ALTER TABLE app.{table.name} ENABLE ROW LEVEL SECURITY")
         conn.exec_driver_sql(f"ALTER TABLE app.{table.name} FORCE ROW LEVEL SECURITY")
+    conn.exec_driver_sql(f"""
+        DO $$
+        BEGIN
+            IF EXISTS (
+                SELECT FROM pg_constraint WHERE conrelid = 'app.generation_runs'::regclass
+                  AND conname = 'generation_runs_kind'
+                  AND strpos(pg_get_constraintdef(oid), quote_literal('lesson')) = 0
+            ) THEN
+                ALTER TABLE app.generation_runs DROP CONSTRAINT generation_runs_kind;
+                ALTER TABLE app.generation_runs ADD CONSTRAINT generation_runs_kind
+                    CHECK ({_generation_kind_check});
+            END IF;
+        END
+        $$
+    """)
     _install_generation_access(conn)
     _install_generation_writes(conn)
     _install_generation_cleanup(conn)

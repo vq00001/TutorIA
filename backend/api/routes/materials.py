@@ -58,6 +58,11 @@ def _summary(course_id: UUID, row) -> MaterialSummary:
     )
 
 
+def material_response(course_id: UUID, row) -> MaterialResponse:
+    content = row.content if row.status == "active" else {}
+    return MaterialResponse(data=Material(**_summary(course_id, row).model_dump(), content=content))
+
+
 @router.get("", response_model=MaterialListResponse, responses=_ERRORS)
 def materials_index(
     courseId: UUID,
@@ -95,5 +100,4 @@ def materials_detail(
     row = get_generated_material(connection, courseId, materialId)
     if row is None:
         return error_response(404, "MATERIAL_NOT_FOUND", "Material no encontrado.")
-    content = row.content if row.status == "active" else {}
-    return MaterialResponse(data=Material(**_summary(courseId, row).model_dump(), content=content))
+    return material_response(courseId, row)
