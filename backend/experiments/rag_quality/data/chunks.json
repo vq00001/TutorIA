@@ -1,0 +1,162 @@
+[
+  {
+    "id": "qdrant-basico",
+    "filename": "qdrant-basico.md",
+    "title": "Qdrant básico",
+    "chunks": [
+      "Qdrant es una base de datos vectorial que almacena embeddings y permite buscar los vectores más similares a una consulta."
+    ]
+  },
+  {
+    "id": "qdrant-colecciones",
+    "filename": "qdrant-colecciones.md",
+    "title": "Colecciones de Qdrant",
+    "chunks": [
+      "Una colección de Qdrant contiene vectores con el mismo tamaño y una métrica de distancia configurada. La colección de evaluación debe estar separada de producción."
+    ]
+  },
+  {
+    "id": "qdrant-payload",
+    "filename": "qdrant-payload.md",
+    "title": "Payload de Qdrant",
+    "chunks": [
+      "El payload de Qdrant guarda metadata del chunk, como document_id, filename, páginas, índice del chunk y texto original."
+    ]
+  },
+  {
+    "id": "ollama-embeddings",
+    "filename": "ollama-embeddings.md",
+    "title": "Embeddings con Ollama",
+    "chunks": [
+      "Ollama expone el endpoint /api/embed para generar embeddings. El modelo de embeddings se selecciona con MODEL_EMBED."
+    ]
+  },
+  {
+    "id": "modelos-embedding",
+    "filename": "modelos-embedding.md",
+    "title": "Modelos de embeddings",
+    "chunks": [
+      "Al cambiar el modelo de embeddings pueden cambiar las dimensiones y los scores de similitud. Cada modelo debe evaluarse con el mismo conjunto de consultas."
+    ]
+  },
+  {
+    "id": "ingesta-documentos",
+    "filename": "ingesta-documentos.md",
+    "title": "Ingesta de documentos",
+    "chunks": [
+      "La ingesta transforma los documentos en chunks, genera un embedding por chunk y guarda el vector junto con su metadata en Qdrant."
+    ]
+  },
+  {
+    "id": "chunking",
+    "filename": "chunking.md",
+    "title": "Chunking",
+    "chunks": [
+      "El chunking divide documentos largos en fragmentos recuperables. Chunks demasiado grandes mezclan temas y chunks demasiado pequeños pueden perder contexto."
+    ]
+  },
+  {
+    "id": "busqueda-vectorial",
+    "filename": "busqueda-vectorial.md",
+    "title": "Búsqueda vectorial",
+    "chunks": [
+      "La búsqueda vectorial convierte la pregunta en un embedding y consulta Qdrant para ordenar los chunks por similitud semántica."
+    ]
+  },
+  {
+    "id": "score-threshold",
+    "filename": "score-threshold.md",
+    "title": "Umbral de similitud",
+    "chunks": [
+      "score_threshold descarta resultados cuyo score está por debajo del umbral. Un umbral bajo aumenta el recall y puede traer ruido; uno alto reduce ruido y puede perder documentos relevantes."
+    ]
+  },
+  {
+    "id": "limit-k",
+    "filename": "limit-k.md",
+    "title": "Límite de recuperación",
+    "chunks": [
+      "El parámetro limit define cuántos resultados como máximo devuelve la recuperación. Las métricas hit@k, precision@k y recall@k deben indicar qué valor de k utilizan."
+    ]
+  },
+  {
+    "id": "precision-recall",
+    "filename": "precision-recall.md",
+    "title": "Precision y recall",
+    "chunks": [
+      "Precision mide qué proporción de los resultados recuperados es relevante. Recall mide qué proporción de los documentos relevantes fue recuperada."
+    ]
+  },
+  {
+    "id": "mrr",
+    "filename": "mrr.md",
+    "title": "Reciprocal rank y MRR",
+    "chunks": [
+      "MRR es el promedio del reciprocal rank. El reciprocal rank vale uno dividido por la posición del primer resultado relevante y vale cero si no aparece."
+    ]
+  },
+  {
+    "id": "dataset-evaluacion",
+    "filename": "dataset-evaluacion.md",
+    "title": "Dataset de evaluación",
+    "chunks": [
+      "Un dataset de evaluación relaciona cada pregunta con los archivos relevantes esperados. Debe incluir consultas dentro y fuera del dominio."
+    ]
+  },
+  {
+    "id": "consultas-ood",
+    "filename": "consultas-fuera-dominio.md",
+    "title": "Consultas fuera de dominio",
+    "chunks": [
+      "Una consulta fuera de dominio no tiene un documento relevante en el corpus. El comportamiento correcto es rechazarla y no devolver documentos irrelevantes."
+    ]
+  },
+  {
+    "id": "reranking",
+    "filename": "reranking.md",
+    "title": "Reranking",
+    "chunks": [
+      "Un reranker recibe los candidatos recuperados y los vuelve a ordenar con un modelo más preciso. Puede mejorar la posición del chunk correcto después de la búsqueda vectorial."
+    ]
+  },
+  {
+    "id": "busqueda-hibrida",
+    "filename": "busqueda-hibrida.md",
+    "title": "Búsqueda híbrida",
+    "chunks": [
+      "La búsqueda híbrida combina similitud vectorial con coincidencia léxica. Es útil cuando la consulta contiene nombres, códigos o términos exactos."
+    ]
+  },
+  {
+    "id": "metadata-filtros",
+    "filename": "metadata-filtros.md",
+    "title": "Filtros por metadata",
+    "chunks": [
+      "Los filtros por metadata pueden restringir la búsqueda a un documento, idioma, fecha o tipo de contenido antes de ordenar los resultados vectoriales."
+    ]
+  },
+  {
+    "id": "docker-servicios",
+    "filename": "docker-servicios.md",
+    "title": "Servicios Docker",
+    "chunks": [
+      "Docker Compose levanta los servicios Qdrant y Ollama. Qdrant usa el puerto 6333 y Ollama usa el puerto 11434 por defecto."
+    ]
+  },
+  {
+    "id": "configuracion-rag",
+    "filename": "configuracion-rag.md",
+    "title": "Configuración RAG",
+    "chunks": [
+      "Las variables QDRANT_URL, OLLAMA_URL, QDRANT_COLLECTION, MODEL_EMBED, LIMIT_QUERY y UMBRAL_SIMILITUD configuran la recuperación del RAG."
+    ]
+  },
+  {
+    "id": "reproducibilidad",
+    "filename": "reproducibilidad.md",
+    "title": "Reproducibilidad",
+    "chunks": [
+      "Para comparar modelos se debe conservar el dataset, la colección de evaluación, el modelo, k, los thresholds y las métricas de cada ejecución."
+    ]
+  }
+]

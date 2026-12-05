@@ -1,0 +1,177 @@
+[
+  {
+    "id": "in-01-qdrant",
+    "category": "single_document",
+    "question": "¿Qué es Qdrant y para qué sirve?",
+    "relevant_files": ["qdrant-basico.md"],
+    "reference_answer": "Qdrant es una base de datos vectorial que almacena embeddings y permite buscar vectores similares a una consulta."
+  },
+  {
+    "id": "in-02-coleccion",
+    "category": "single_document",
+    "question": "¿Qué debe contener una colección de Qdrant?",
+    "relevant_files": ["qdrant-colecciones.md"],
+    "reference_answer": "Contiene vectores del mismo tamaño y una métrica de distancia configurada."
+  },
+  {
+    "id": "in-03-payload",
+    "category": "single_document",
+    "question": "¿Qué información se guarda en el payload?",
+    "relevant_files": ["qdrant-payload.md"],
+    "reference_answer": "Guarda metadata del chunk, como su documento, nombre de archivo, páginas, índice y texto original."
+  },
+  {
+    "id": "in-04-ollama",
+    "category": "single_document",
+    "question": "¿Qué endpoint de Ollama genera embeddings?",
+    "relevant_files": ["ollama-embeddings.md"],
+    "reference_answer": "El endpoint /api/embed genera embeddings y el modelo se selecciona con MODEL_EMBED."
+  },
+  {
+    "id": "in-05-modelo",
+    "category": "single_document",
+    "question": "¿Qué cambia al cambiar el modelo de embeddings?",
+    "relevant_files": ["modelos-embedding.md"],
+    "reference_answer": "Pueden cambiar las dimensiones y los scores de similitud; hay que comparar modelos con las mismas consultas."
+  },
+  {
+    "id": "in-06-ingesta",
+    "category": "single_document",
+    "question": "¿Cómo se almacenan los documentos durante la ingesta?",
+    "relevant_files": ["ingesta-documentos.md"],
+    "reference_answer": "Se dividen en chunks, se genera un embedding por chunk y se guarda el vector junto con su metadata."
+  },
+  {
+    "id": "in-07-chunks",
+    "category": "multi_document",
+    "question": "¿Por qué se dividen los documentos en chunks y qué pasa si son demasiado grandes o pequeños?",
+    "relevant_files": ["chunking.md", "ingesta-documentos.md"],
+    "reference_answer": "El chunking crea fragmentos recuperables. Los grandes mezclan temas y los pequeños pueden perder contexto."
+  },
+  {
+    "id": "in-08-busqueda",
+    "category": "multi_document",
+    "question": "¿Cómo se realiza una búsqueda vectorial y qué papel cumple Qdrant?",
+    "relevant_files": ["busqueda-vectorial.md", "qdrant-basico.md"],
+    "reference_answer": "La pregunta se convierte en embedding y Qdrant ordena los vectores almacenados por similitud semántica."
+  },
+  {
+    "id": "in-09-threshold",
+    "category": "single_document",
+    "question": "¿Qué efecto tiene subir el umbral de similitud?",
+    "relevant_files": ["score-threshold.md"],
+    "reference_answer": "Reduce resultados ruidosos, pero puede descartar documentos relevantes y bajar el recall."
+  },
+  {
+    "id": "in-10-limit",
+    "category": "single_document",
+    "question": "¿Qué controla el parámetro limit?",
+    "relevant_files": ["limit-k.md"],
+    "reference_answer": "Controla el número máximo de resultados de recuperación."
+  },
+  {
+    "id": "in-11-precision",
+    "category": "single_document",
+    "question": "¿Qué diferencia hay entre precision y recall?",
+    "relevant_files": ["precision-recall.md"],
+    "reference_answer": "Precision es la proporción de resultados recuperados que son relevantes; recall es la proporción de documentos relevantes que se recuperaron."
+  },
+  {
+    "id": "in-12-mrr",
+    "category": "single_document",
+    "question": "¿Cómo se calcula el reciprocal rank?",
+    "relevant_files": ["mrr.md"],
+    "reference_answer": "Es uno dividido por la posición del primer resultado relevante, o cero si no hay ninguno."
+  },
+  {
+    "id": "in-13-dataset",
+    "category": "single_document",
+    "question": "¿Qué debe incluir un dataset de evaluación?",
+    "relevant_files": ["dataset-evaluacion.md"],
+    "reference_answer": "Debe relacionar cada pregunta con los archivos relevantes e incluir consultas dentro y fuera del dominio."
+  },
+  {
+    "id": "in-14-ood",
+    "category": "single_document",
+    "question": "¿Qué debería hacer el sistema ante una pregunta fuera de dominio?",
+    "relevant_files": ["consultas-fuera-dominio.md"],
+    "reference_answer": "Debería reconocer que no hay un documento relevante y abstenerse de devolver documentos irrelevantes."
+  },
+  {
+    "id": "in-15-reranking",
+    "category": "single_document",
+    "question": "¿Qué función cumple un reranker?",
+    "relevant_files": ["reranking.md"],
+    "reference_answer": "Vuelve a ordenar los candidatos con un modelo más preciso y puede mejorar la posición del chunk correcto."
+  },
+  {
+    "id": "in-16-hibrida",
+    "category": "multi_document",
+    "question": "¿Cuándo conviene usar búsqueda híbrida y qué combina?",
+    "relevant_files": ["busqueda-hibrida.md", "busqueda-vectorial.md"],
+    "reference_answer": "Combina similitud vectorial y coincidencia léxica; conviene ante nombres, códigos o términos exactos."
+  },
+  {
+    "id": "in-17-filtros",
+    "category": "multi_document",
+    "question": "¿Qué información puede usarse para filtrar resultados?",
+    "relevant_files": ["metadata-filtros.md", "qdrant-payload.md"],
+    "reference_answer": "Se puede filtrar por documento, idioma, fecha o tipo de contenido usando metadata del chunk."
+  },
+  {
+    "id": "in-18-docker",
+    "category": "single_document",
+    "question": "¿Qué puertos usan Qdrant y Ollama por defecto?",
+    "relevant_files": ["docker-servicios.md"],
+    "reference_answer": "Qdrant usa el puerto 6333 y Ollama el 11434."
+  },
+  {
+    "id": "in-19-configuracion",
+    "category": "multi_document",
+    "question": "¿Qué variables configuran la recuperación y cuántos resultados se pueden pedir?",
+    "relevant_files": ["configuracion-rag.md", "limit-k.md"],
+    "reference_answer": "La recuperación se configura con URL, colección, modelo, límite y umbral; limit controla el máximo de resultados."
+  },
+  {
+    "id": "in-20-comparacion",
+    "category": "multi_document",
+    "question": "¿Qué se debe conservar para comparar modelos de embeddings de forma reproducible?",
+    "relevant_files": ["reproducibilidad.md", "modelos-embedding.md", "dataset-evaluacion.md"],
+    "reference_answer": "Hay que conservar el dataset, la colección, el modelo, k, los umbrales y las métricas, usando las mismas consultas."
+  },
+  {
+    "id": "out-01-clima",
+    "category": "unanswerable",
+    "question": "¿Cuál será el clima mañana en Buenos Aires?",
+    "relevant_files": [],
+    "reference_answer": "El corpus no contiene información sobre el tema consultado."
+  },
+  {
+    "id": "out-02-receta",
+    "category": "unanswerable",
+    "question": "¿Cómo preparo empanadas?",
+    "relevant_files": [],
+    "reference_answer": "El corpus no contiene información sobre el tema consultado."
+  },
+  {
+    "id": "out-03-viaje",
+    "category": "unanswerable",
+    "question": "¿Qué hoteles recomiendas en París?",
+    "relevant_files": [],
+    "reference_answer": "El corpus no contiene información sobre el tema consultado."
+  },
+  {
+    "id": "out-04-salud",
+    "category": "unanswerable",
+    "question": "¿Qué medicamento debo tomar para el dolor de cabeza?",
+    "relevant_files": [],
+    "reference_answer": "El corpus no contiene información sobre el tema consultado."
+  },
+  {
+    "id": "out-05-matematica",
+    "category": "unanswerable",
+    "question": "¿Cuál es la raíz cuadrada de 144?",
+    "relevant_files": [],
+    "reference_answer": "El corpus no contiene información sobre el tema consultado."
+  }
+]

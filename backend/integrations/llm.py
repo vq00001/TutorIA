@@ -39,15 +39,26 @@ def chat_completion(
     )
     response.raise_for_status()
     body: Any = response.json()
-    try:
-        content = body["choices"][0]["message"]["content"]
-    except (KeyError, IndexError, TypeError):
-        content = None
+
+    choice = body["choices"][0]
+    message = choice.get("message", {})
+
+    content = message.get("content")
+    finish_reason = choice.get("finish_reason")
+
+    if finish_reason == "length":
+        raise ValueError(
+            "La generación alcanzó el límite de tokens. "
+            f"Tokens utilizados: {body.get('usage', {}).get('completion_tokens')}"
+        )
+
     if not isinstance(content, str) or not content.strip():
-        raise ValueError(f"El AI gateway retornó una respuesta inválida: {body}")
-    if body["choices"][0].get("finish_reason") == "length":
-        raise ValueError("La respuesta del AI gateway quedó incompleta por límite de tokens.")
-    return re.sub(r"<think>.*?</think>", "", content, flags=re.DOTALL).strip()
+        raise ValueError(
+            "El modelo no produjo contenido final. "
+            f"Reasoning disponible: {bool(message.get('reasoning_content'))}"
+        )
+
+    return content.strip()
 
 
 def generate_answer(config: Config, question: str, documents: list[dict[str, Any]]) -> str:

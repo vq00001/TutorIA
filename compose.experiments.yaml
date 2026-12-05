@@ -1,0 +1,81 @@
+name: tutoria-rag-experiments
+
+services:
+  experiment-db:
+    image: pgvector/pgvector:0.8.7-pg18-bookworm@sha256:c29f30688a9ad961691bdf0ec1650717cc132a5814619d80f80463d6e4c42e47
+    environment:
+      POSTGRES_DB: ${EXPERIMENT_DB_NAME:-rag_experiments}
+      POSTGRES_USER: ${EXPERIMENT_DB_USER:-rag_experiments}
+      POSTGRES_PASSWORD: ${EXPERIMENT_DB_PASSWORD:-rag_experiments_local}
+    volumes:
+      - experiment_postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 3s
+      retries: 24
+
+  experiment-ollama:
+    build:
+      context: ./backend/ollama
+      dockerfile: Dockerfile
+    volumes:
+      - experiment_ollama_data:/root/.ollama
+
+  experiment-litellm:
+    image: ghcr.io/berriai/litellm:main-stable
+    command: ["--config", "/app/config.yaml", "--port", "4000"]
+    depends_on:
+      experiment-ollama:
+        condition: service_healthy
+    volumes:
+      - ./backend/experiments/rag_quality/litellm.yaml:/app/config.yaml:ro
+    environment:
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:-sk-experiments-local}
+      LITELLM_SALT_KEY: ${LITELLM_SALT_KEY:-sk-experiments-local-salt}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:4000/health/liveliness')",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  rag-experiments:
+    build:
+      context: .
+      dockerfile: backend/experiments/rag_quality/Dockerfile
+    depends_on:
+      experiment-db:
+        condition: service_healthy
+      experiment-litellm:
+        condition: service_healthy
+    environment:
+      EXPERIMENT_DB_HOST: experiment-db
+      EXPERIMENT_DB_PORT: 5432
+      EXPERIMENT_DB_NAME: ${EXPERIMENT_DB_NAME:-rag_experiments}
+      EXPERIMENT_DB_USER: ${EXPERIMENT_DB_USER:-rag_experiments}
+      EXPERIMENT_DB_PASSWORD: ${EXPERIMENT_DB_PASSWORD:-rag_experiments_local}
+      OLLAMA_URL: http://experiment-ollama:11434
+      AI_GATEWAY_URL: http://experiment-litellm:4000
+      AI_GATEWAY_API_KEY: ${LITELLM_MASTER_KEY:-sk-experiments-local}
+      MODEL_LLM: ${MODEL_LLM:-chat-principal}
+      MODEL_EMBED: ${MODEL_EMBED:-all-minilm}
+      RETRIEVAL_LIMIT: ${RETRIEVAL_LIMIT:-4}
+      SIMILARITY_THRESHOLD: ${SIMILARITY_THRESHOLD:-0.3}
+      EVAL_JUDGE_MODEL: ${EVAL_JUDGE_MODEL:-}
+    volumes:
+      - ./backend/experiments/rag_quality/data:/app/backend/experiments/rag_quality/data:ro
+      - ./backend/experiments/rag_quality/results:/results
+
+volumes:
+  experiment_ollama_data:
+  experiment_postgres_data:

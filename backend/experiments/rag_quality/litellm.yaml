@@ -1,0 +1,23 @@
+model_list:
+  - model_name: chat-principal
+    litellm_params:
+      model: ollama_chat/qwen3:1.7b
+      api_base: http://experiment-ollama:11434
+      think: false
+
+  - model_name: local-llama
+    litellm_params:
+      model: ollama_chat/qwen3:1.7b
+      api_base: http://experiment-ollama:11434
+
+  - model_name: embeddings
+    litellm_params:
+      model: ollama/all-minilm
+      api_base: http://experiment-ollama:11434
+
+litellm_settings:
+  drop_params: true
+  request_timeout: 60
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
