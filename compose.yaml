@@ -80,7 +80,7 @@ services:
       context: ./backend
       dockerfile: Dockerfile
       target: runtime
-    command: ["python", "-m", "backend.workers.document_worker"]
+    command: ["opentelemetry-instrument", "python", "-m", "backend.workers.document_worker"]
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "python", "-m", "backend.healthcheck", "document-worker"]
@@ -112,7 +112,7 @@ services:
       context: ./backend
       dockerfile: Dockerfile
       target: runtime
-    command: ["python", "-m", "backend.workers.chat_worker"]
+    command: ["opentelemetry-instrument", "python", "-m", "backend.workers.chat_worker"]
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "python", "-m", "backend.healthcheck", "chat-worker"]
@@ -159,7 +159,7 @@ services:
     ports:
       - "${LITELLM_PORT:-4000}:4000"
     volumes:
-      - ./backend/ai_gateway/config.yaml:/app/config.yaml:ro
+      - ./  kend/ai_gateway/config.yaml:/app/config.yaml:ro
     environment:
       LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:-sk-cambia-esto}
       LITELLM_SALT_KEY: ${LITELLM_SALT_KEY:-sk-cambia-esto-tambien}
@@ -239,6 +239,47 @@ services:
         condition: service_healthy
       test-db-init:
         condition: service_completed_successfully
+
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.123.0
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    volumes:
+      - ./backend/monitoring/otel-collector.yaml:/etc/otelcol-contrib/config.yaml:ro
+    depends_on:
+      jaeger:
+        condition: service_healthy
+    restart: unless-stopped
+
+  otel-collector-healthcheck:
+    image: busybox:latest
+    container_name: otel-collector-healthcheck
+    restart: unless-stopped
+    command: ["sleep", "infinity"]
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://otel-collector:13133/"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    depends_on:
+      - otel-collector
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.62.0
+    ports:
+      - "127.0.0.1:16686:16686"
+    restart: unless-stopped
+    healthcheck:
+      test:
+        [
+          "CMD", "wget", "-q", "-O", "/dev/null",
+          "http://127.0.0.1:16686/"
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
 
 
 volumes:

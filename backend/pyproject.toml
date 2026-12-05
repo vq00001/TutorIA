@@ -16,6 +16,8 @@ dependencies = [
     "pymupdf",
     "pymupdf4llm",
     "uvicorn>=0.34,<1",
+    "opentelemetry-exporter-otlp>=1.46.1",
+    "opentelemetry-distro>=0.67b1",
 ]
 
 [dependency-groups]
