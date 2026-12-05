@@ -94,6 +94,7 @@ export function SelectedCourseNavigation({ course, onNavigate }: Props) {
         Materiales
       </NavLink>
 
+
       <NavLink
         to={`/cursos/${course.id}/examenes`}
         onClick={onNavigate}
@@ -140,8 +141,6 @@ export function SelectedCourseNavigation({ course, onNavigate }: Props) {
           )}
         </div>
       )}
-
-
 
       <div className="sidebar-expandable-row">
         <NavLink

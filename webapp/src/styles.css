@@ -2732,7 +2732,7 @@ label select {
   gap: 9px;
   padding: 5px;
   border: 1px solid transparent;
-  border-radius: 100%;
+  border-radius: 8px;
   background: transparent;
   text-align: left;
 }
