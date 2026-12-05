@@ -19,14 +19,14 @@ export function GraphProposalPanel({
   materials?: MaterialFile[]
   onApplied?: () => void
 }) {
-  
+
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [uploadedFile, setUploadedFile] = useState<File | null>(null)
   const [target, setTarget] = useState('')
   const [proposal, setProposal] = useState<GraphProposal | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  
+
   async function generate(event: FormEvent) {
     event.preventDefault()
 
@@ -156,7 +156,7 @@ export function GraphProposalPanel({
     }
   }
 
- 
+
   return <section className="graph-proposal">
     <p>Selecciona materiales del curso o añade archivos. Revisa la propuesta antes de guardarla.</p>
     <form onSubmit={(event) => { void generate(event) }}>
@@ -180,7 +180,21 @@ export function GraphProposalPanel({
         setUploadedFile(file)
       }} /></label>
       <label>Conceptos aproximados (opcional) <input type="number" min="1" max="400" value={target} onChange={(event) => setTarget(event.target.value)} /></label>
-      <button className="primary-button" type="submit" disabled={busy || (!selectedIds.length && !uploadedFile)}>{busy ? 'Generando propuesta…' : 'Generar propuesta'}</button>
+      <button
+        className="primary-button"
+        type="submit"
+        disabled={busy || (!selectedIds.length && !uploadedFile)}
+      >
+        {busy ? (
+          <>
+            Generando propuesta
+            <div className="spinner"></div>
+          </>
+        ) : (
+          <>Generar Propuesta</>
+        )}
+      </button>
+
     </form>
     {error && <p role="alert">{error}</p>}
     {proposal && <div>

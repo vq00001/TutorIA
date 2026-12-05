@@ -1,0 +1,222 @@
+/* ============================================================
+   14. CREATE COURSE PAGE
+   ============================================================ */
+
+.create-course-page .page-heading {
+  margin-bottom: 22px;
+}
+
+.create-course-page .materials-layout > main {
+  min-width: 0;
+}
+
+.create-course-page .uploaded-section {
+  margin-top: 0;
+  padding: 22px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.create-course-page .section-title-row {
+  align-items: flex-start;
+  margin-bottom: 22px;
+}
+
+.create-course-page .section-title-row h2 {
+  font-size: 16px;
+}
+
+.create-course-page .section-title-row p {
+  margin-top: 6px;
+  font-size: 11px;
+}
+
+.required-note {
+  padding-top: 3px;
+  color: var(--text-faint);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.course-form {
+  display: grid;
+  gap: 18px;
+}
+
+.course-field {
+  display: grid;
+  gap: 8px;
+  color: var(--text-strong);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.course-field > span b {
+  color: var(--mauve);
+}
+
+.course-field input,
+.course-field textarea {
+  width: 100%;
+  padding: 11px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  outline: none;
+  background: var(--surface-soft);
+  color: var(--text-strong);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.55;
+  transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
+}
+
+.course-field textarea {
+  min-height: 112px;
+  resize: vertical;
+}
+
+.course-field input::placeholder,
+.course-field textarea::placeholder {
+  color: var(--text-faint);
+}
+
+.course-field input:focus,
+.course-field textarea:focus {
+  border-color: var(--mauve);
+  background: var(--surface);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--mauve) 14%, transparent);
+}
+
+.course-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.course-form-actions .course-cancel {
+  padding: 10px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 700;
+  transition: background 0.15s, color 0.15s;
+}
+
+.course-form-actions .course-cancel:hover {
+  background: var(--surface);
+  color: var(--text-strong);
+}
+
+.course-form-actions button,
+.material-upload-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--mauve);
+  color: white;
+  font-size: 11px;
+  font-weight: 700;
+  transition: transform 0.15s, filter 0.15s;
+}
+
+.course-form-actions button:hover:not(:disabled),
+.material-upload-button:hover {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+}
+
+.create-course-tip {
+  background: linear-gradient(145deg, var(--surface), color-mix(in srgb, var(--mauve) 5%, var(--surface)));
+}
+
+.create-course-tip h2 {
+  margin: 12px 0 8px;
+}
+
+.create-course-tip p {
+  margin: 0 0 17px;
+}
+
+.material-upload-button {
+  width: 100%;
+  cursor: pointer;
+}
+
+.material-upload-button span {
+  font-size: 17px;
+  line-height: 12px;
+}
+
+.create-course-page .storage-card {
+  align-content: start;
+}
+
+.create-course-page .storage-card > span {
+  color: var(--text-muted);
+}
+
+.create-course-page .storage-card > strong {
+  color: var(--text-strong);
+  font: 700 16px Manrope, sans-serif;
+}
+
+.create-course-page .storage-card > small {
+  line-height: 1.5;
+}
+
+.initial-material-list {
+  display: grid;
+  gap: 7px;
+  margin: 3px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.initial-material-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding-top: 7px;
+  border-top: 1px solid var(--border);
+}
+
+.initial-material-list li span {
+  flex: 1;
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.initial-material-list li button {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 auto;
+  border: 0;
+  border-radius: 6px;
+  background: var(--surface-soft);
+  color: var(--text-muted);
+  font-size: 17px;
+}
+
+.initial-material-list li button:hover {
+  background: color-mix(in srgb, var(--red) 12%, var(--surface));
+  color: var(--red);
+}
+
+.create-course-page .upload-notice {
+  margin: 14px 0 0;
+}
