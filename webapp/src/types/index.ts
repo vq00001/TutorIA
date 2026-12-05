@@ -28,9 +28,42 @@ export interface DashboardSummary {
   nextCourseId: string
 }
 
+export type CourseRole = 'coordinator' | 'student'
+
+export interface CourseMember {
+  userId: string
+  displayName: string
+  role: CourseRole
+  joinedAt: string
+  rowVersion: number
+}
+
+export interface CourseMemberUpdate {
+  role: CourseRole
+  status?: 'active' | 'removed'
+  rowVersion: number
+}
+
+export interface CourseInvitation {
+  id: string
+  courseId: string
+  courseName: string
+  createdAt: string
+  expiresAt: string
+}
+
+export type InvitationDecision = 'accept' | 'reject'
+
+export interface InvitationResult {
+  courseId: string
+  status: 'accepted' | 'declined'
+}
+
 export interface Course {
   id: string;
-  myRole?: 'coordinator' | 'student';
+  myRole?: CourseRole;
+  status?: 'active' | 'archived';
+  members?: CourseMember[];
   name: string;
   description?: string;
   objectives?: string;
@@ -63,6 +96,7 @@ export interface MaterialFile {
   name: string
   size: number
   addedAt: Date
+  uploadedById: string
   status?: 'queued' | 'processing' | 'ready' | 'failed'
 }
 

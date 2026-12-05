@@ -6,7 +6,6 @@ import { MaterialDropzone } from '../components/materials/MaterialDropzone'
 import { MaterialList } from '../components/materials/MaterialList'
 import { useAppData } from '../contexts/AppDataContext'
 import { compatible_file_formats, isSupportedFile } from '../types'
-import { CourseBreadcrumb } from '../components/ui/CourseBreadcrumb'
 
 export function MaterialsPage() {
   const { courseId } = useParams()
@@ -27,7 +26,7 @@ export function MaterialsPage() {
   useEffect(() => {
     if (!course || !materials.some((material) => material.status === 'queued' || material.status === 'processing')) return
     const timer = window.setInterval(() => {
-      void refreshMaterials(course.id).catch(() => {})
+      void refreshMaterials(course.id).catch(() => { })
     }, 5000)
     return () => window.clearInterval(timer)
   }, [course, materials, refreshMaterials])
@@ -110,7 +109,6 @@ export function MaterialsPage() {
                   Archivos de {course?.name ?? 'este curso'}{' '}
                   <span>{materials.length}</span>
                 </h2>
-                <p>Solo están disponibles en sesiones de este curso</p>
               </div>
             </div>
 

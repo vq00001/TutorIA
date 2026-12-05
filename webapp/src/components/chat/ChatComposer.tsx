@@ -65,11 +65,24 @@ export function ChatComposer({ courseId, conversationId }: { courseId: string; c
       {attached.length > 0 && (
         <div className="attachment-chips">
           {attached.map((file, index) => (
-            <span key={`${file.name}-${index}`}>▤ {file.name}</span>
+            <span key={`${file.name}-${index}`}>
+              ▤ {file.name}
+              <button
+                type="button" disabled={isSending}
+                aria-label={`Quitar adjunto ${file.name}`}
+                onClick={() => setAttached((current) => current.filter((_, i) => i !== index))}
+              >×</button>
+            </span>
           ))}
         </div>
       )}
 
+      {attached.length > 0 && (
+        <p className="shared-material-hint" role="status">
+          Al enviar tu mensaje, estos archivos se añadirán a los materiales compartidos del curso.
+          Todos sus miembros podrán consultarlos.
+        </p>
+      )}
       <textarea
         value={value}
         disabled={isSending}
@@ -98,9 +111,10 @@ export function ChatComposer({ courseId, conversationId }: { courseId: string; c
           <button
             type="button"
             className="tool-button"
+            disabled={isSending}
             onClick={() => input.current?.click()}
           >
-            ＋ Adjuntar
+            ＋ Adjuntar al curso
           </button>
 
         </div>

@@ -20,6 +20,11 @@ import type {
   ChatMessageDto,
   ConversationSummaryDto,
   Course,
+  CourseInvitation,
+  CourseMember,
+  CourseMemberUpdate,
+  InvitationDecision,
+  InvitationResult,
   DashboardSummary,
   GraphologyExport,
   MaterialDto,
@@ -56,6 +61,13 @@ interface AppDataContextValue {
   addMaterials: (courseId: string, files: File[]) => Promise<MaterialFile[]>
   removeMaterial: (courseId: string, materialId: string) => Promise<void>
   refreshMaterials: (courseId: string) => Promise<void>
+  inviteCourseMember: (courseId: string, email: string) => Promise<void>
+  getInvitations: () => Promise<CourseInvitation[]>
+  respondToInvitation: (invitationId: string, decision: InvitationDecision) => Promise<InvitationResult>
+  loadJoinedCourse: (courseId: string) => Promise<void>
+  getCourseMembers: (courseId: string) => Promise<CourseMember[]>
+  updateCourseMember: (courseId: string, userId: string, update: CourseMemberUpdate) => Promise<void>
+  leaveCourse: (courseId: string) => Promise<void>
   refreshGraph: (courseId: string) => Promise<void>
 }
 
@@ -237,6 +249,11 @@ export function AppDataProvider({
 
       try {
         await uploadPromptFiles(courseId, files)
+        if (files.length) {
+          void api.getCourseMaterials(courseId).then(({ data }) => {
+            setMaterialsByCourse((current) => ({ ...current, [courseId]: data.map(adaptMaterial) }))
+          }).catch(() => undefined)
+        }
         const response = await requestPrompt(courseId, content, conversationId ?? conversationByCourse[courseId])
         setConversationByCourse((current) => ({
           ...current,
@@ -342,7 +359,7 @@ export function AppDataProvider({
         ...current,
         [courseId]: [
           ...created,
-          ...(current[courseId] ?? []),
+          ...(current[courseId] ?? []).filter((item) => !created.some((newItem) => newItem.id === item.id)),
         ],
       }))
 
@@ -370,6 +387,28 @@ export function AppDataProvider({
     [api]
   )
 
+  // Course invitations
+  const inviteCourseMember = useCallback((courseId: string, email: string) =>
+    api.inviteCourseMember(courseId, email), [api])
+
+  const getInvitations = useCallback(async () => (await api.getInvitations()).data, [api])
+
+  const respondToInvitation = useCallback(async (invitationId: string, decision: InvitationDecision) =>
+    (await api.respondToInvitation(invitationId, decision)).data, [api])
+
+  const loadJoinedCourse = useCallback(async (courseId: string) => {
+    const [course, materials, chat, graph] = await Promise.all([
+      api.getCourse(courseId),
+      api.getCourseMaterials(courseId),
+      api.getCourseMessages(courseId),
+      api.getCourseGraph(courseId),
+    ])
+    setMaterialsByCourse((current) => ({ ...current, [courseId]: materials.data.map(adaptMaterial) }))
+    setMessagesByCourse((current) => ({ ...current, [courseId]: chat.data.map(adaptMessage) }))
+    setGraphsByCourse((current) => ({ ...current, [courseId]: graph.data }))
+    setCourses((current) => [course.data, ...current.filter((item) => item.id !== courseId)])
+  }, [api])
+
   // Course creation
   const addCourse = useCallback(async (input: NewCourse) => {
     const response = await api.createCourse(input)
@@ -390,13 +429,43 @@ export function AppDataProvider({
     return response.data
   }, [api, courses])
 
+  const getCourseMembers = useCallback(async (courseId: string) => {
+    const { data } = await api.getCourseMembers(courseId)
+    const myRole = data.find((member) => member.userId === profile?.id)?.role
+    setCourses((items) => items.map((course) => course.id === courseId
+      ? { ...course, members: data, myRole: myRole ?? course.myRole }
+      : course))
+    return data
+  }, [api, profile?.id])
+
+  const updateCourseMember = useCallback(
+    (courseId: string, userId: string, update: CourseMemberUpdate) =>
+      api.updateCourseMember(courseId, userId, update),
+    [api],
+  )
+
+  const forgetCourse = useCallback((courseId: string) => {
+    const withoutCourse = <T,>(items: Record<string, T>) => {
+      const next = { ...items }
+      delete next[courseId]
+      return next
+    }
+    setCourses((items) => items.filter((course) => course.id !== courseId))
+    setMaterialsByCourse(withoutCourse)
+    setMessagesByCourse(withoutCourse)
+    setGraphsByCourse(withoutCourse)
+    setConversationByCourse(withoutCourse)
+  }, [])
+
   const removeCourse = useCallback(async (courseId: string) => {
     await api.deleteCourse(courseId)
-    setCourses((items) => items.filter((course) => course.id !== courseId))
-    setMaterialsByCourse((items) => { const next = { ...items }; delete next[courseId]; return next })
-    setMessagesByCourse((items) => { const next = { ...items }; delete next[courseId]; return next })
-    setGraphsByCourse((items) => { const next = { ...items }; delete next[courseId]; return next })
-  }, [api])
+    forgetCourse(courseId)
+  }, [api, forgetCourse])
+
+  const leaveCourse = useCallback(async (courseId: string) => {
+    await api.leaveCourse(courseId)
+    forgetCourse(courseId)
+  }, [api, forgetCourse])
 
   const updateProfile = useCallback(async (displayName: string) => {
     const response = await api.updateStudentProfile(displayName)
@@ -425,6 +494,13 @@ export function AppDataProvider({
       addMaterials,
       removeMaterial,
       refreshMaterials,
+      inviteCourseMember,
+      getInvitations,
+      respondToInvitation,
+      loadJoinedCourse,
+      getCourseMembers,
+      updateCourseMember,
+      leaveCourse,
       refreshGraph,
     }),
     [
@@ -446,6 +522,13 @@ export function AppDataProvider({
       addMaterials,
       removeMaterial,
       refreshMaterials,
+      inviteCourseMember,
+      getInvitations,
+      respondToInvitation,
+      loadJoinedCourse,
+      getCourseMembers,
+      updateCourseMember,
+      leaveCourse,
       refreshGraph,
     ]
   )
