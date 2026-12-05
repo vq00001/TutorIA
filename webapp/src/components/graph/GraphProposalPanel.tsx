@@ -170,7 +170,7 @@ export function GraphProposalPanel({
             setError('Elige un archivo PDF de hasta 20 MiB.')
             return
           }
-          setSource({ title: file.name, text: '', pdf: file })
+          setUploadedFile(file)
           return
         }
         if (!/\.(txt|md)$/i.test(file.name) || file.size > MAX_TEXT_BYTES) {

@@ -92,6 +92,7 @@
 .course-nav {
   display: grid;
   gap: 4px;
+  grid-template-columns: minmax(0, 1fr);
   color: var(--text-strong);
 }
 
@@ -247,6 +248,7 @@
 
 .selected-course-nav {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 3px;
   margin: 16px 0 0;
   padding: 12px 0px 8px;
@@ -254,10 +256,6 @@
 }
 .selected-course-heading { display: flex; align-items: center; gap: 8px; padding: 0 7px 8px; color: var(--text-strong); font-size: 11px; font-weight: 700; }
 .selected-course-heading > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-.chat-link {
-  padding-right: 0; /* sin margen a la derecha */
-}
 
 .chat-create-error { margin: 3px 8px 7px; color: var(--danger, #a34450); font-size: 11px; }
 
@@ -290,7 +288,7 @@
 }
 .sidebar-expandable-row > a {
   display: flex;
-  flex: 0 1 auto;
+  flex: 1 1 0;
   align-items: center;
   gap: 9px;
   min-width: 0;
@@ -315,7 +313,7 @@
   display: grid;
   flex: none;                  /* nunca se encoge ni desaparece */
   place-items: center;
-  margin-left: auto;               /* empuja el botón a la derecha */
+  margin-left: 0;
   width: 25px;
   height: 25px;
   padding: 0;
@@ -348,7 +346,17 @@
 }
 
 .chat-link + .nav-disclosure {
-  margin-right: auto;
+  margin-right: 0;
+}
+
+.sidebar-expandable-row:has(> .chat-link) > .chat-link {
+  flex: 0 0 auto;
+  overflow: visible;
+  padding-right: 0;
+}
+
+.sidebar-expandable-row:has(> .chat-link) > .chat-create-button {
+  margin-left: auto;
 }
 
 .nav-disclosure:hover, .nav-disclosure:focus-visible { 
@@ -365,14 +373,16 @@
 .chat-tree { 
   display: flex; 
   align-items: center; 
-  gap: 0; 
   min-width: 0;
-  max-width: 100%;
   overflow: hidden;
-  margin-left: 13px; 
-  border-left: 1px solid var(--border); 
+  margin-left: 10px; 
 }
-.chat-tree-branch { padding-left: 9px; color: var(--text-faint); }
+
+.chat-tree-branch { 
+  padding-left: 0px; 
+  color: var(--text-faint); 
+}
+
 .chat-tree a { display: flex; flex: 1; min-width: 0; overflow: hidden; font-size: 10px; }
 .chat-tree a svg { flex: none; }
 .chat-tree a span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

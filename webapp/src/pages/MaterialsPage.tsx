@@ -42,6 +42,34 @@ export function MaterialsPage() {
     (course?.myRole === 'coordinator' || course?.myRole === 'student')
 
   useEffect(() => {
+    if (!activeCourseId) return
+
+    let active = true
+    setRefreshing(true)
+    setVerifiedCourseId(null)
+    setRefreshError('')
+
+    Promise.all([
+      refreshMaterials(activeCourseId),
+      getCourseMembers(activeCourseId),
+    ]).then(() => {
+      if (active) setVerifiedCourseId(activeCourseId)
+    }).catch((cause) => {
+      if (active) {
+        setRefreshError(
+          cause instanceof Error
+            ? cause.message
+            : 'No se pudieron actualizar los materiales.',
+        )
+      }
+    }).finally(() => {
+      if (active) setRefreshing(false)
+    })
+
+    return () => { active = false }
+  }, [activeCourseId, refreshMaterials, getCourseMembers, revision])
+
+  useEffect(() => {
     if (!activeCourseId || !hasPendingMaterials || refreshing || busy || refreshError) {
       return
     }

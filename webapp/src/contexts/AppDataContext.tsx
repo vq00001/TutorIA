@@ -373,14 +373,15 @@ export function AppDataProvider({
   )
 
   const createConversation = useCallback(async (courseId: string) => {
-    const conversation = await requestStartConversation(courseId)
+    const response = await api.startConversation(courseId)
+    const conversation = response.data
     setConversationsByCourse((current) => ({
       ...current,
       [courseId]: [conversation, ...(current[courseId] ?? []).filter((item) => item.id !== conversation.id)],
     }))
     setConversationByCourse((current) => ({ ...current, [courseId]: conversation.id }))
     return conversation
-  }, [])
+  }, [api])
 
   // Materials management
 

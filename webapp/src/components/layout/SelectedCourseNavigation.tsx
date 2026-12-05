@@ -173,24 +173,26 @@ export function SelectedCourseNavigation({ course, onNavigate }: Props) {
 
       {chatsExpanded &&
         (recentChats.length ? (
-          recentChats.map((conversation) => (
-            <div className="chat-tree" key={conversation.id}>
-              <span className="chat-tree-branch">└</span>
+          <>
+            {recentChats.map((conversation) => (
+              <div className="chat-tree" key={conversation.id}>
+                <span className="chat-tree-branch">└</span>
 
-              <NavLink
-                to={`/cursos/${course.id}/chat?conversation=${encodeURIComponent(conversation.id)}`}
-                onClick={onNavigate}
-                className={({ isActive }) =>
-                  isActive && conversation.id === activeConversationId
-                    ? 'active'
-                    : ''
-                }
-              >
-                <BookOpen size={13} />
-                <span>{conversation.title}</span>
-              </NavLink>
-            </div>
-          ))
+                <NavLink
+                  to={`/cursos/${course.id}/chat?conversation=${encodeURIComponent(conversation.id)}`}
+                  onClick={onNavigate}
+                  className={({ isActive }) =>
+                    isActive && conversation.id === activeConversationId
+                      ? 'active'
+                      : ''
+                  }
+                >
+                  <BookOpen size={13} />
+                  <span>{conversation.title}</span>
+                </NavLink>
+              </div>
+            ))}
+          </>
         ) : (
           <p className="sidebar-list-message">Todavía no hay chats.</p>
         ))}

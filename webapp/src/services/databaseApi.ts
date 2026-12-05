@@ -71,10 +71,12 @@ export async function previewCourseGraph(courseId: string, text: string, title: 
   const response = await request<JsonApiResponse<GraphProposal>>(
     `/courses/${encodeURIComponent(courseId)}/knowledge-graph/preview`,
     'No se pudo generar la propuesta del grafo.',
-    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
-      sources: [{ sourceId: 'uploaded-text', title, text }],
-      targetConcepts, includePrerequisites: true,
-    }) },
+    {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+        sources: [{ sourceId: 'uploaded-text', title, text }],
+        targetConcepts, includePrerequisites: true,
+      })
+    },
   )
   return response.data
 }
@@ -122,6 +124,7 @@ export interface TutorIADataApi {
   getCourseMaterials(courseId: string): Promise<JsonApiResponse<MaterialDto[]>>
   getCourseMessages(courseId: string): Promise<JsonApiResponse<ChatMessageDto[]>>
   getCourseConversations(courseId: string): Promise<JsonApiResponse<ConversationSummaryDto[]>>
+  startConversation(courseId: string): Promise<JsonApiResponse<ConversationSummaryDto>>
   getCourseGraph(courseId: string): Promise<JsonApiResponse<GraphologyExport>>
   createCourseMaterials(courseId: string, files: File[]): Promise<JsonApiResponse<MaterialDto[]>>
   deleteCourseMaterial(courseId: string, materialId: string): Promise<JsonApiResponse<{ deleted: boolean }>>
@@ -156,17 +159,11 @@ interface ApiMessage {
   content: string
   createdAt: string
   inReplyTo?: string | null
-  sourceDocuments?: import('../types').SourceDocumentDto[]
+  sourceDocuments: import('../types').SourceDocumentDto[] | null
 }
 
 interface ConversationPage {
   data: ConversationSummaryDto[]
-  nextCursor: { beforeUpdatedAt: string; beforeId: string } | null
-}
-interface ApiConversation { id: string }
-
-interface ConversationPage {
-  data: ApiConversation[]
   nextCursor: { beforeUpdatedAt: string; beforeId: string } | null
 }
 
@@ -251,16 +248,18 @@ export const databaseApi: TutorIADataApi = {
     const response = await request<JsonApiResponse<ApiDashboardSummary>>(
       '/dashboard/summary', 'No se pudo obtener el resumen del dashboard.',
     )
-    return { data: {
-      ...response.data,
-      streakDays: 0,
-      masteredConcepts: 0,
-      masteredConceptsChange: 0,
-      roadmapStep: 0,
-      roadmapTotal: 0,
-      nextSessionMinutes: 0,
-      nextCourseId: '',
-    } }
+    return {
+      data: {
+        ...response.data,
+        streakDays: 0,
+        masteredConcepts: 0,
+        masteredConceptsChange: 0,
+        roadmapStep: 0,
+        roadmapTotal: 0,
+        nextSessionMinutes: 0,
+        nextCourseId: '',
+      }
+    }
   },
 
   async getCourses() {
@@ -289,10 +288,10 @@ export const databaseApi: TutorIADataApi = {
   async updateCourse(courseId, input, rowVersion) {
     const response = await request<JsonApiResponse<Course>>(
       `/courses/${encodeURIComponent(courseId)}`, 'No se pudo actualizar el curso.', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...input, rowVersion }),
-      },
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...input, rowVersion }),
+    },
     )
     return { data: courseDto(response.data) }
   },
@@ -369,57 +368,65 @@ export const databaseApi: TutorIADataApi = {
     return { data: documents.map(asMaterial) }
   },
 
-async getCourseMessages(courseId) {
-  const conversations: ApiConversation[] = []
-  let cursor: ConversationPage['nextCursor'] = null
+  async getCourseMessages(courseId) {
+    const conversations: ConversationSummaryDto[] = []
+    let cursor: ConversationPage['nextCursor'] = null
 
-  // Obtener todas las conversaciones mediante paginación
-  do {
-    const query = new URLSearchParams({ limit: '100' })
+    // Obtener todas las conversaciones mediante paginación
+    do {
+      const query = new URLSearchParams({ limit: '100' })
 
-    if (cursor) {
-      query.set('beforeUpdatedAt', cursor.beforeUpdatedAt)
-      query.set('beforeId', cursor.beforeId)
-    }
+      if (cursor) {
+        query.set('beforeUpdatedAt', cursor.beforeUpdatedAt)
+        query.set('beforeId', cursor.beforeId)
+      }
 
-    const page: ConversationPage = await request<ConversationPage>(
-      `/courses/${encodeURIComponent(courseId)}/conversations?${query}`,
+      const page: ConversationPage = await request<ConversationPage>(
+        `/courses/${encodeURIComponent(courseId)}/conversations?${query}`,
+        'No se pudieron obtener las conversaciones.',
+      )
+
+      conversations.push(...page.data)
+      cursor = page.nextCursor
+    } while (cursor)
+
+    // Obtener todos los mensajes de cada conversación
+    const histories = await Promise.all(
+      conversations.map(async (conversation) => {
+        const messages: ApiMessage[] = []
+
+        for await (const page of iterateConversationMessagePages(
+          courseId,
+          conversation.id,
+        )) {
+          messages.push(...page)
+        }
+
+        return messages.map((message) =>
+          asChatMessage(message, conversation.id)
+        )
+      })
+    )
+
+    return { data: histories.flat() }
+  },
+
+  async getCourseConversations(courseId) {
+    const response = await request<ConversationPage>(
+      `/courses/${encodeURIComponent(courseId)}/conversations?limit=${CHAT_HISTORY_LIMIT}`,
       'No se pudieron obtener las conversaciones.',
     )
 
-    conversations.push(...page.data)
-    cursor = page.nextCursor
-  } while (cursor)
+    return { data: response.data }
+  },
 
-  // Obtener todos los mensajes de cada conversación
-  const histories = await Promise.all(
-    conversations.map(async (conversation) => {
-      const messages: MessageDto[] = []
-
-      for await (const page of iterateConversationMessagePages(
-        courseId,
-        conversation.id,
-      )) {
-        messages.push(...page)
-      }
-
-      return messages.map((message) =>
-        asChatMessage(message, conversation.id)
-      )
-    })
-  )
-
-  return { data: histories.flat() }
-},
-
-async getCourseConversations(courseId) {
-  const response = await request<ConversationPage>(
-    `/courses/${encodeURIComponent(courseId)}/conversations?limit=${CHAT_HISTORY_LIMIT}`,
-    'No se pudieron obtener las conversaciones.',
-  )
-
-  return { data: response.data }
-},
+  async startConversation(courseId) {
+    return request<JsonApiResponse<ConversationSummaryDto>>(
+      `/courses/${encodeURIComponent(courseId)}/conversations/start`,
+      'No se pudo iniciar una conversación.',
+      { method: 'POST' },
+    )
+  },
 
   async getCourseGraph(courseId) {
     const response = await request<JsonApiResponse<GraphologyExport>>(

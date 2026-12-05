@@ -77,12 +77,16 @@ export function ChatPage() {
         params.set('conversation', conversationId)
         navigate({ search: params.toString() }, { replace: true })
 
-        await data.sendPrompt(courseId, `Quiero estudiar la clase «${lesson}» de forma estructurada. Empieza explicando el objetivo de aprendizaje, luego presenta una explicación clara por pasos, un ejemplo aplicado y una pregunta breve para comprobar mi comprensión. Después responde mis preguntas manteniendo el foco en esta clase.`, [], conversationId)
+        const conversationMessages = (data.messagesByCourse[courseId] ?? [])
+          .filter((message) => message.conversationId === conversationId)
+        if (!conversationMessages.length) {
+          await data.sendPrompt(courseId, `Quiero estudiar la clase «${lesson}» de forma estructurada. Empieza explicando el objetivo de aprendizaje, luego presenta una explicación clara por pasos, un ejemplo aplicado y una pregunta breve para comprobar mi comprensión. Después responde mis preguntas manteniendo el foco en esta clase.`, [], conversationId)
+        }
       } catch (error) {
         setSessionNotice(error instanceof Error ? error.message : 'No se pudo iniciar la conversación de estudio.')
       }
     })()
-  }, [courseId, data.createConversation, data.sendPrompt, data.status, lesson, navigate, searchParams, studySessionId])
+  }, [courseId, data.createConversation, data.messagesByCourse, data.sendPrompt, data.status, lesson, navigate, searchParams, studySessionId])
 
   useEffect(() => {
     if (!studySessionId || !courseId || sessionFinished) return

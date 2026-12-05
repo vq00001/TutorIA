@@ -11,7 +11,11 @@ export interface StudyConversationLinksApi {
 }
 
 export function getStudyConversation(courseId: string, sessionId: string) {
-  return studyConversationsByCourse.get(courseId)?.get(sessionId)
+  const remembered = studyConversationsByCourse.get(courseId)?.get(sessionId)
+  if (remembered) return remembered
+  const stored = localStorage.getItem(`tutoria-study-conversation:${courseId}:${sessionId}`)
+  if (stored) rememberStudyConversation(courseId, sessionId, stored)
+  return stored ?? undefined
 }
 
 export function rememberStudyConversation(courseId: string, sessionId: string, conversationId: string) {
@@ -21,6 +25,7 @@ export function rememberStudyConversation(courseId: string, sessionId: string, c
     studyConversationsByCourse.set(courseId, courseConversations)
   }
   courseConversations.set(sessionId, conversationId)
+  localStorage.setItem(`tutoria-study-conversation:${courseId}:${sessionId}`, conversationId)
 }
 
 export function getStudyConversationIds(courseId: string) {
