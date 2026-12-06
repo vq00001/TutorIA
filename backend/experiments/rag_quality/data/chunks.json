@@ -158,5 +158,73 @@
     "chunks": [
       "Para comparar modelos se debe conservar el dataset, la colección de evaluación, el modelo, k, los thresholds y las métricas de cada ejecución."
     ]
+  },
+  {
+    "id": "pgvector",
+    "filename": "pgvector.md",
+    "title": "pgvector",
+    "chunks": [
+      "pgvector es una extensión de PostgreSQL que añade el tipo vector y permite guardar embeddings en tablas relacionales.",
+      "El operador <=> de pgvector calcula la distancia coseno entre dos vectores; la similitud coseno se obtiene como uno menos esa distancia.",
+      "pgvector ofrece índices aproximados HNSW e IVFFlat para acelerar la búsqueda a cambio de una pequeña pérdida de exactitud."
+    ]
+  },
+  {
+    "id": "metricas-generacion",
+    "filename": "metricas-generacion.md",
+    "title": "Métricas de generación",
+    "chunks": [
+      "Faithfulness mide qué proporción de las afirmaciones de la respuesta está respaldada por el contexto recuperado.",
+      "Answer relevancy mide si la respuesta atiende la pregunta formulada, sin incluir información fuera de tema.",
+      "Answer correctness compara la respuesta generada con una respuesta de referencia redactada por una persona."
+    ]
+  },
+  {
+    "id": "valores-defecto",
+    "filename": "valores-defecto.md",
+    "title": "Valores por defecto de recuperación",
+    "chunks": [
+      "Los valores por defecto de la recuperación son limit 4 y umbral de similitud 0.3."
+    ]
+  },
+  {
+    "id": "parametros-iniciales",
+    "filename": "parametros-iniciales.md",
+    "title": "Parámetros iniciales de recuperación",
+    "chunks": [
+      "Los valores por defecto de la recuperación son limit 10 y umbral de similitud 0.5."
+    ]
+  },
+  {
+    "id": "embeddings-espanol-a",
+    "filename": "embeddings-espanol-a.md",
+    "title": "Modelo recomendado para español",
+    "chunks": [
+      "Para consultas en español se recomienda el modelo all-minilm por su bajo costo de cómputo."
+    ]
+  },
+  {
+    "id": "embeddings-espanol-b",
+    "filename": "embeddings-espanol-b.md",
+    "title": "Guía de modelos por idioma",
+    "chunks": [
+      "Para consultas en español no se recomienda all-minilm; se recomienda un modelo de embeddings multilingüe."
+    ]
+  },
+  {
+    "id": "chunking-recomendado",
+    "filename": "chunking-recomendado.md",
+    "title": "Tamaño de chunk recomendado",
+    "chunks": [
+      "Se recomienda dividir los documentos en chunks de 500 caracteres con un solapamiento de 50 caracteres."
+    ]
+  },
+  {
+    "id": "chunking-alternativo",
+    "filename": "chunking-alternativo.md",
+    "title": "Configuración alternativa de chunking",
+    "chunks": [
+      "Se recomienda dividir los documentos en chunks de 1500 caracteres sin solapamiento."
+    ]
   }
 ]
