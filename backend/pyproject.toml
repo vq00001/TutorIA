@@ -16,6 +16,7 @@ dependencies = [
     "pymupdf",
     "pymupdf4llm",
     "uvicorn>=0.34,<1",
+    "numpy",
 ]
 
 [dependency-groups]

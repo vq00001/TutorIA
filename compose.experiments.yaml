@@ -53,6 +53,8 @@ services:
     build:
       context: .
       dockerfile: backend/experiments/rag_quality/Dockerfile
+      args:
+        INSTALL_RAGAS: ${INSTALL_RAGAS:-false}
     depends_on:
       experiment-db:
         condition: service_healthy
@@ -64,6 +66,7 @@ services:
       EXPERIMENT_DB_NAME: ${EXPERIMENT_DB_NAME:-rag_experiments}
       EXPERIMENT_DB_USER: ${EXPERIMENT_DB_USER:-rag_experiments}
       EXPERIMENT_DB_PASSWORD: ${EXPERIMENT_DB_PASSWORD:-rag_experiments_local}
+      EXPERIMENT_CACHE_DIR: /cache
       OLLAMA_URL: http://experiment-ollama:11434
       AI_GATEWAY_URL: http://experiment-litellm:4000
       AI_GATEWAY_API_KEY: ${LITELLM_MASTER_KEY:-sk-experiments-local}
@@ -75,6 +78,7 @@ services:
     volumes:
       - ./backend/experiments/rag_quality/data:/app/backend/experiments/rag_quality/data:ro
       - ./backend/experiments/rag_quality/results:/results
+      - ./backend/experiments/rag_quality/cache:/cache
 
 volumes:
   experiment_ollama_data:
