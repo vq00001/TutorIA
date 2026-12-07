@@ -1,6 +1,6 @@
 export type MasteryLevel = 'unknown' | 'reinforce' | 'developing' | 'mastered'
 export interface ConceptProgress { id: string; label: string; parentId: string | null; score: number; evidenceCount: number; level: MasteryLevel }
-export interface RecentExamResult { id: string; title: string; completedAt: string; score: number; conceptsEvaluated: number }
+export interface RecentExamResult { id: string; title: string; completedAt: string; score: number; conceptsEvaluated: number; conceptIds: string[] }
 export interface ProgressViewData { concepts: ConceptProgress[]; recentExams: RecentExamResult[] }
 export interface ProgressSummary { total: number; evaluated: number; mastered: number; reinforce: number }
 const levels = new Set<MasteryLevel>(['unknown', 'reinforce', 'developing', 'mastered'])
@@ -64,9 +64,14 @@ export function parseProgressViewData(input: unknown): ProgressViewData {
     if (!Number.isFinite(Date.parse(completedAt))) throw new Error('Fecha de evaluación inválida')
     const score = boundedNumber(item.score, 'exam.score', 0, 100)
     const conceptsEvaluated = nonNegativeInteger(item.conceptsEvaluated, 'exam.conceptsEvaluated')
+    if (!Array.isArray(item.conceptIds) || item.conceptIds.length > concepts.length) throw new Error('Conceptos de evaluación inválidos')
+    const relatedConceptIds = item.conceptIds.map((conceptId) => validText(conceptId, 'exam.conceptIds', 100))
+    if (relatedConceptIds.length !== conceptsEvaluated) throw new Error('El conteo de conceptos evaluados no coincide')
+    if (new Set(relatedConceptIds).size !== relatedConceptIds.length) throw new Error('Concepto repetido en la evaluación')
+    if (relatedConceptIds.some((conceptId) => !ids.has(conceptId))) throw new Error('La evaluación referencia un concepto inexistente')
     if (examIds.has(id)) throw new Error('Identificador de evaluación duplicado')
     examIds.add(id)
-    return { id, title, completedAt, score, conceptsEvaluated }
+    return { id, title, completedAt, score, conceptsEvaluated, conceptIds: relatedConceptIds }
   })
   return { concepts, recentExams }
 }
@@ -78,6 +83,12 @@ export function summarizeProgress(concepts: ConceptProgress[]): ProgressSummary 
     reinforce: concepts.filter((concept) => concept.level === 'reinforce').length,
   }
 }
+export function getRecentExamsForConcept(exams: RecentExamResult[], conceptId: string): RecentExamResult[] {
+  return exams
+    .filter((exam) => exam.conceptIds.includes(conceptId))
+    .sort((left, right) => Date.parse(right.completedAt) - Date.parse(left.completedAt))
+}
+
 export const previewProgressData = parseProgressViewData({
   concepts: [
     { id: 'functions', label: 'Funciones y gráficas', parentId: null, score: 0.91, evidenceCount: 3, level: 'mastered' },
@@ -88,8 +99,8 @@ export const previewProgressData = parseProgressViewData({
     { id: 'applications', label: 'Aplicaciones de la derivada en problemas de optimización y análisis de funciones', parentId: 'derivatives', score: 0.5, evidenceCount: 0, level: 'unknown' },
   ],
   recentExams: [
-    { id: 'exam-1', title: 'Práctica: derivadas', completedAt: '2026-11-12T12:00:00-03:00', score: 74, conceptsEvaluated: 4 },
-    { id: 'exam-2', title: 'Control de límites', completedAt: '2026-11-04T12:00:00-03:00', score: 86, conceptsEvaluated: 3 },
-    { id: 'exam-3', title: 'Funciones básicas', completedAt: '2026-10-28T12:00:00-03:00', score: 91, conceptsEvaluated: 2 },
+    { id: 'exam-1', title: 'Práctica: derivadas', completedAt: '2026-11-12T12:00:00-03:00', score: 74, conceptsEvaluated: 4, conceptIds: ['functions', 'continuity', 'derivatives', 'chain-rule'] },
+    { id: 'exam-2', title: 'Control de límites', completedAt: '2026-11-04T12:00:00-03:00', score: 86, conceptsEvaluated: 3, conceptIds: ['functions', 'limits', 'continuity'] },
+    { id: 'exam-3', title: 'Funciones básicas', completedAt: '2026-10-28T12:00:00-03:00', score: 91, conceptsEvaluated: 2, conceptIds: ['functions', 'derivatives'] },
   ],
 })

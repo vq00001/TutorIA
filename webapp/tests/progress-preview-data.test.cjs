@@ -88,3 +88,30 @@ test('protege nombres largos y adapta la vista en pantallas estrechas', () => {
   assert.match(previewCss, /@media\(max-width:360px\)/)
   assert.match(previewCss, /grid-template-columns:minmax\(0,1fr\)/)
 })
+
+const { getRecentExamsForConcept } = loaded.exports
+
+test('muestra las evaluaciones asociadas al concepto seleccionado', () => {
+  const related = getRecentExamsForConcept(previewProgressData.recentExams, 'chain-rule')
+  assert.deepEqual(Array.from(related, (exam) => exam.id), ['exam-1'])
+  assert.equal(getRecentExamsForConcept(previewProgressData.recentExams, 'applications').length, 0)
+})
+
+test('rechaza referencias de conceptos inexistentes o repetidos en una evaluación', () => {
+  const missing = copy(previewProgressData)
+  missing.recentExams[0].conceptIds[0] = 'missing'
+  assert.throws(() => parseProgressViewData(missing), /inexistente/)
+  const repeated = copy(previewProgressData)
+  repeated.recentExams[0].conceptIds = ['functions', 'functions', 'derivatives', 'chain-rule']
+  assert.throws(() => parseProgressViewData(repeated), /repetido/)
+  const countMismatch = copy(previewProgressData)
+  countMismatch.recentExams[0].conceptsEvaluated = 3
+  assert.throws(() => parseProgressViewData(countMismatch), /no coincide/)
+})
+
+test('mantiene el panel seleccionable y apilado en tamaños estrechos', () => {
+  assert.match(previewPage, /aria-pressed=\{selectedConceptId === concept\.id\}/)
+  assert.match(previewPage, /progress-concept-details/)
+  assert.match(previewCss, /progress-map-layout\{grid-template-columns:minmax\(0,1fr\)\}/)
+  assert.match(previewCss, /progress-concept-name\{[^}]*overflow-wrap:anywhere/)
+})
