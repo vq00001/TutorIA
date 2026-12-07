@@ -2,9 +2,10 @@
 
 .exam-page,
 .take-exam-page {
-  max-width: 1440px;
+  max-width: 1216px;
   margin: 0 auto;
 }
+.exam-page { padding:6px 8px 34px; }
 
 .chat-exams-link {
   align-self: center;
@@ -34,8 +35,9 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin: 18px 0 22px;
+  margin: 0 0 17px;
 }
+.exam-page-heading.roadmap-header { padding:22px 24px; border:1px solid var(--border); border-radius:16px; background:linear-gradient(135deg,color-mix(in srgb,var(--mauve) 11%,var(--surface)),var(--surface)); }
 
 .exam-page-heading h1 {
   margin: 5px 0 4px;
@@ -380,6 +382,10 @@
   margin-left: 5px;
   font-weight: 400;
 }
+.exam-topic-options { display:grid; gap:8px; max-height:190px; overflow-y:auto; overscroll-behavior:contain; padding:2px 7px 2px 1px; scrollbar-gutter:stable; }
+.exam-select-all { justify-self:start; padding:0; border:0; background:none; color:var(--mauve); font-size:10px; font-weight:700; cursor:pointer; }
+.exam-select-all:hover { text-decoration:underline; }
+.exam-select-all:focus-visible { outline:2px solid var(--mauve); outline-offset:3px; border-radius:3px; }
 
 .exam-check {
   display: flex;
@@ -403,6 +409,21 @@
 .exam-generate {
   width: 100%;
   margin-top: 14px;
+}
+
+.spinner {
+  width: 15px;
+  height: 15px;
+  border: 2px solid rgb(255 255 255 / 15%);
+  border-right-color: var(--text-strong);
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+}
+
+@keyframes spin {
+  100% {
+    transform: rotate(360deg);
+  }
 }
 
 .exam-hint {

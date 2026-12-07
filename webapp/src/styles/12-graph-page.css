@@ -1,0 +1,45 @@
+/* ============================================================
+   13. GRAPH PAGE
+   ============================================================ */
+
+.graph-page {
+  max-width: 1200px;
+  margin: auto;
+}
+.graph-page { padding: 6px 8px 22px; }
+.graph-page .context-heading { padding: 22px 24px; border: 1px solid var(--border); border-radius: 16px; background: linear-gradient(135deg, color-mix(in srgb, var(--mauve) 11%, var(--surface)), var(--surface)); }
+.graph-page .context-heading > a { display: inline-flex; align-items: center; padding: 10px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); font-size: 12px; font-weight: 700; }
+.graph-page > .context-description { margin: 16px 2px; }
+.graph-page-canvas { box-shadow: var(--shadow); }
+.graph-legend { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 24px; padding: 14px 18px; color: var(--text-muted); border-bottom: 1px solid var(--border); font-size: 11px; }
+.graph-legend span { display: inline-flex; align-items: center; gap: 7px; }
+.graph-legend b { color: var(--text-strong); font-size: 10px; }
+.graph-legend-node { width: 11px; height: 11px; border: 2px solid color-mix(in srgb, var(--mauve) 55%, white); border-radius: 50%; background: var(--mauve); }
+.graph-legend-edge { width: 22px; height: 2px; background: var(--text-faint); }
+.graph-legend-direction { margin-left: auto; }
+
+.graph-page > .page-breadcrumb {
+  margin-bottom: 18px;
+}
+
+.graph-page .context-heading {
+  align-items: center;
+}
+
+.graph-page .context-heading h1 {
+  color: var(--text-strong);
+  font: 700 22px Manrope, sans-serif;
+}
+
+.graph-page-canvas {
+  height: min(68vh, 720px);
+  min-height: 420px;
+
+  margin-top: 15px;
+  overflow: hidden;
+
+  border: 1px solid var(--border);
+  border-radius: 14px;
+
+  background: var(--surface);
+}

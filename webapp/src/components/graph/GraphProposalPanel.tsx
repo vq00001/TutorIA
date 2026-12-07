@@ -1,12 +1,27 @@
-import { useState, type FormEvent } from 'react'
 import { applyCourseGraph, previewCourseGraph, previewCourseGraphPdf, type GraphProposal } from '../../services/databaseApi'
-
+import { useState, type FormEvent } from 'react'
+import { authorizedFetch } from '../../services/authApi'
+import type { MaterialFile } from '../../types'
+import { compatible_file_formats } from '../../types'
 type GraphSource = { title: string; text: string; pdf?: File }
+
 const MAX_TEXT_BYTES = 800_000
 const MAX_PDF_BYTES = 20 * 1024 * 1024
+const MAX_TEXT_LENGTH = 200_000
 
-export function GraphProposalPanel({ courseId }: { courseId: string }) {
-  const [source, setSource] = useState<GraphSource | null>(null)
+
+export function GraphProposalPanel({
+  courseId,
+  materials = [],
+  onApplied,
+}: {
+  courseId: string
+  materials?: MaterialFile[]
+  onApplied?: () => void
+}) {
+
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [uploadedFile, setUploadedFile] = useState<File | null>(null)
   const [target, setTarget] = useState('')
   const [proposal, setProposal] = useState<GraphProposal | null>(null)
   const [busy, setBusy] = useState(false)
@@ -14,58 +29,172 @@ export function GraphProposalPanel({ courseId }: { courseId: string }) {
 
   async function generate(event: FormEvent) {
     event.preventDefault()
-    if (!source) return
-    if (!source.pdf && (!source.text.trim() || source.text.length > 200_000)) {
-      setError('El texto debe contener entre 1 y 200 000 caracteres.')
-      return
-    }
-    setBusy(true); setError(''); setProposal(null)
+
+    setBusy(true)
+    setError('')
+    setProposal(null)
+
     try {
       const targetConcepts = target ? Number(target) : null
-      setProposal(source.pdf
-        ? await previewCourseGraphPdf(courseId, source.pdf, targetConcepts)
-        : await previewCourseGraph(courseId, source.text, source.title, targetConcepts))
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'No se pudo generar el grafo.')
-    } finally { setBusy(false) }
-  }
 
-  async function apply() {
-    if (!proposal) return
-    setBusy(true); setError('')
-    try {
-      await applyCourseGraph(courseId, proposal)
-      window.location.reload()
+      // Procesar archivo PDF por separado
+      if (uploadedFile?.name.toLowerCase().endsWith('.pdf')) {
+        if (selectedIds.length) {
+          throw new Error(
+            'Para generar una propuesta desde un PDF, desmarca los materiales del curso.'
+          )
+        }
+
+        const result = await previewCourseGraphPdf(
+          courseId,
+          uploadedFile,
+          targetConcepts
+        )
+
+        setProposal(result)
+        return
+      }
+
+      // Descargar materiales seleccionados
+      const sources = await Promise.all(
+        selectedIds.map(async (id) => {
+          const material = materials.find((item) => item.id === id)
+
+          if (!material) return null
+
+          const response = await authorizedFetch(
+            `/api/v1/courses/${encodeURIComponent(courseId)}/documents/${encodeURIComponent(id)}/download`
+          )
+
+          if (!response.ok) {
+            throw new Error(`No se pudo leer ${material.name}.`)
+          }
+
+          return {
+            title: material.name,
+            text: await response.text(),
+          }
+        })
+      )
+
+      const usableSources = sources.filter(
+        (item): item is { title: string; text: string } => Boolean(item)
+      )
+
+      // Incorporar archivo de texto subido
+      if (uploadedFile) {
+        usableSources.push({
+          title: uploadedFile.name,
+          text: await uploadedFile.text(),
+        })
+      }
+
+      if (!usableSources.length) {
+        throw new Error('Selecciona al menos un archivo.')
+      }
+
+      // Validar contenido de las fuentes
+      const invalidSource = usableSources.find(
+        (item) =>
+          !item.text.trim() ||
+          item.text.length > MAX_TEXT_LENGTH
+      )
+
+      if (invalidSource) {
+        throw new Error(
+          `${invalidSource.title} debe contener entre 1 y 200 000 caracteres.`
+        )
+      }
+
+      // Combinar los materiales en una sola fuente
+      const combinedText = usableSources
+        .map((item) => `# ${item.title}\n\n${item.text}`)
+        .join('\n\n---\n\n')
+
+      if (combinedText.length > MAX_TEXT_LENGTH) {
+        throw new Error(
+          'El contenido combinado supera los 200 000 caracteres. Reduce la cantidad de materiales seleccionados.'
+        )
+      }
+
+      const result = await previewCourseGraph(
+        courseId,
+        combinedText,
+        'Materiales seleccionados',
+        targetConcepts
+      )
+
+      setProposal(result)
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'No se pudo guardar el grafo.')
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : 'No se pudo generar el grafo.'
+      )
+    } finally {
       setBusy(false)
     }
   }
 
+  async function apply() {
+    if (!proposal) return
+
+    setBusy(true)
+    setError('')
+
+    try {
+      await applyCourseGraph(courseId, proposal)
+      onApplied?.()
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : 'No se pudo guardar el grafo.'
+      )
+    } finally {
+      setBusy(false)
+    }
+  }
+
+
   return <section className="graph-proposal">
-    <h2>Proponer grafo inicial</h2>
-    <p>Sube un PDF con texto extraíble, un archivo de texto o Markdown. Revisa los conceptos y relaciones antes de guardarlos en el curso.</p>
+    <p>Selecciona materiales del curso o añade archivos. Revisa la propuesta antes de guardarla.</p>
     <form onSubmit={(event) => { void generate(event) }}>
-      <label>Fuente (.pdf, .txt o .md) <input type="file" accept=".pdf,.txt,.md,application/pdf,text/plain,text/markdown" required onChange={(event) => {
+      <fieldset className="graph-source-list"><legend>Archivos del curso</legend>{materials.filter((item) => !['processing', 'queued', 'failed'].includes(item.status ?? 'ready')).length ? materials.map((material) => <label className="graph-source-option" key={material.id}><input type="checkbox" checked={selectedIds.includes(material.id)} disabled={['processing', 'queued', 'failed'].includes(material.status ?? 'ready')} onChange={(event) => setSelectedIds((ids) => event.target.checked ? [...ids, material.id] : ids.filter((id) => id !== material.id))} /><span><strong>{material.name}</strong><small>{material.status === 'ready' || !material.status ? 'Disponible' : material.status}</small></span></label>) : <p className="graph-no-sources">No hay archivos disponibles. Puedes subir uno nuevo.</p>}</fieldset>
+      <label className="graph-upload-label">Subir archivos nuevos<input type="file" accept={compatible_file_formats} multiple onChange={(event) => {
         const file = event.target.files?.[0]
-        setProposal(null); setError(''); setSource(null)
+        setProposal(null); setError(''); setUploadedFile(null)
         if (!file) return
         if (/\.pdf$/i.test(file.name)) {
           if (file.size > MAX_PDF_BYTES) {
             setError('Elige un archivo PDF de hasta 20 MiB.')
             return
           }
-          setSource({ title: file.name, text: '', pdf: file })
+          setUploadedFile(file)
           return
         }
         if (!/\.(txt|md)$/i.test(file.name) || file.size > MAX_TEXT_BYTES) {
           setError('Elige un archivo .txt o .md de hasta 800 KB, o un PDF de hasta 20 MiB.')
           return
         }
-        void file.text().then((text) => setSource({ title: file.name, text }))
+        setUploadedFile(file)
       }} /></label>
       <label>Conceptos aproximados (opcional) <input type="number" min="1" max="400" value={target} onChange={(event) => setTarget(event.target.value)} /></label>
-      <button type="submit" disabled={busy || !source}>{busy ? 'Generando propuesta…' : 'Generar propuesta'}</button>
+      <button
+        className="primary-button"
+        type="submit"
+        disabled={busy || (!selectedIds.length && !uploadedFile)}
+      >
+        {busy ? (
+          <>
+            Generando propuesta
+            <div className="spinner"></div>
+          </>
+        ) : (
+          <>Generar Propuesta</>
+        )}
+      </button>
+
     </form>
     {error && <p role="alert">{error}</p>}
     {proposal && <div>

@@ -4,14 +4,16 @@ import { compatible_file_formats } from '../../types'
 
 export function MaterialDropzone({
   onFiles,
+  disabled = false,
 }: {
   onFiles: (files: File[]) => void
+  disabled?: boolean
 }) {
   const input = useRef<HTMLInputElement>(null)
   const [dragging, setDragging] = useState(false)
 
   function send(files: FileList | null) {
-    if (files) {
+    if (files && !disabled) {
       onFiles(Array.from(files))
     }
   }
@@ -28,7 +30,7 @@ export function MaterialDropzone({
       className={`dropzone ${dragging ? 'dropzone-active' : ''}`}
       onDragOver={(event) => {
         event.preventDefault()
-        setDragging(true)
+        if (!disabled) setDragging(true)
       }}
       onDragLeave={() => setDragging(false)}
       onDrop={drop}
@@ -38,6 +40,7 @@ export function MaterialDropzone({
         type="file"
         accept={compatible_file_formats}
         multiple
+        disabled={disabled}
         className="visually-hidden"
         onChange={(event) => {
           send(event.target.files)
@@ -58,6 +61,7 @@ export function MaterialDropzone({
       <button
         type="button"
         className="secondary-button"
+        disabled={disabled}
         onClick={() => input.current?.click()}
       >
         Elegir archivos

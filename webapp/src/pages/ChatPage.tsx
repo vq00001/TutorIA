@@ -1,9 +1,14 @@
-import { lazy, Suspense, useEffect, useRef } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { ArrowLeft, CheckCircle2 } from 'lucide-react'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 
 import { ChatComposer } from '../components/chat/ChatComposer'
 import { MessageRenderer } from '../components/chat/MessageRenderer'
 import { useAppData } from '../contexts/AppDataContext'
+import { updateStudySession } from '../services/databaseApi'
+import { getStudyConversation, rememberStudyConversation } from '../services/studyConversations'
+import { chooseIcon } from '../styles/icons'
+import { CourseBreadcrumb } from '../components/ui/CourseBreadcrumb'
 
 const KnowledgeGraph = lazy(() =>
   import('../components/graph/KnowledgeGraph').then((module) => ({
@@ -14,12 +19,21 @@ const KnowledgeGraph = lazy(() =>
 
 export function ChatPage() {
   const { courseId } = useParams()
+  const [searchParams] = useSearchParams()
+  const navigate = useNavigate()
   const data = useAppData()
+  const lesson = searchParams.get('lesson')
+  const studySessionId = searchParams.get('studySession')
+  const [sessionFinished, setSessionFinished] = useState(false)
+  const [sessionNotice, setSessionNotice] = useState('')
+  const initializedLesson = useRef<string | null>(null)
 
   const course = data.courses.find((item) => item.id === courseId)
 
+  const allMessages = course ? (data.messagesByCourse[course.id] ?? []) : []
+  const selectedConversation = searchParams.get('conversation')
   const messages = course
-    ? (data.messagesByCourse[course.id] ?? [])
+    ? (selectedConversation ? allMessages.filter((message) => message.conversationId === selectedConversation) : allMessages)
     : []
 
   const materials = course
@@ -47,6 +61,50 @@ export function ChatPage() {
     })
   }, [messages])
 
+  useEffect(() => {
+    if (data.status !== 'ready' || !lesson || !studySessionId || !courseId || initializedLesson.current === studySessionId) return
+    initializedLesson.current = studySessionId
+    void (async () => {
+      try {
+        let conversationId = getStudyConversation(courseId, studySessionId)
+        if (!conversationId) {
+          const conversation = await data.createConversation(courseId)
+          conversationId = conversation.id
+          rememberStudyConversation(courseId, studySessionId, conversationId)
+        }
+
+        const params = new URLSearchParams(searchParams)
+        params.set('conversation', conversationId)
+        navigate({ search: params.toString() }, { replace: true })
+
+        const conversationMessages = (data.messagesByCourse[courseId] ?? [])
+          .filter((message) => message.conversationId === conversationId)
+        if (!conversationMessages.length) {
+          await data.sendPrompt(courseId, `Quiero estudiar la clase «${lesson}» de forma estructurada. Empieza explicando el objetivo de aprendizaje, luego presenta una explicación clara por pasos, un ejemplo aplicado y una pregunta breve para comprobar mi comprensión. Después responde mis preguntas manteniendo el foco en esta clase.`, [], conversationId)
+        }
+      } catch (error) {
+        setSessionNotice(error instanceof Error ? error.message : 'No se pudo iniciar la conversación de estudio.')
+      }
+    })()
+  }, [courseId, data.createConversation, data.messagesByCourse, data.sendPrompt, data.status, lesson, navigate, searchParams, studySessionId])
+
+  useEffect(() => {
+    if (!studySessionId || !courseId || sessionFinished) return
+    const timer = window.setInterval(() => {
+      void updateStudySession(courseId, studySessionId, 'heartbeat').catch(() => setSessionNotice('No se pudo guardar el tiempo de estudio.'))
+    }, 60_000)
+    return () => window.clearInterval(timer)
+  }, [courseId, sessionFinished, studySessionId])
+
+  async function finishLesson() {
+    if (!studySessionId || !courseId) return
+    try {
+      await updateStudySession(courseId, studySessionId, 'finish')
+      setSessionFinished(true)
+      setSessionNotice('Clase marcada como completada.')
+    } catch (error) { setSessionNotice(error instanceof Error ? error.message : 'No se pudo finalizar la clase.') }
+  }
+
   // Handle loading and error states.
   if (data.status === 'loading') {
     return <div className="page-loading">Cargando el curso…</div>
@@ -70,10 +128,6 @@ export function ChatPage() {
 
   return (
     <div className="chat-page">
-      <div className="page-breadcrumb">
-        <Link to="/">Inicio</Link> / Responder Consultas
-      </div>
-
       {/* Course heading */}
       <div className="chat-page-heading">
 
@@ -83,7 +137,7 @@ export function ChatPage() {
           </span>
 
           <div>
-            <h1>{course.name}</h1>
+            <h1>{lesson ? `Clase: ${lesson}` : course.name}</h1>
           </div>
           <div className="chat-session-bar">
             <span className="live-dot" />
@@ -93,6 +147,9 @@ export function ChatPage() {
 
         </div>
       </div>
+
+      {lesson && <section className="lesson-session-banner"><div><span className="eyebrow">CLASE GUIADA</span><p>TutorIA te acompañará con objetivo, explicación, ejemplo y preguntas de repaso.</p></div>{studySessionId && <button type="button" className="secondary-button" disabled={sessionFinished} onClick={() => void finishLesson()}>{sessionFinished ? <CheckCircle2 size={15} /> : null}{sessionFinished ? 'Clase completada' : 'Finalizar clase'}</button>}</section>}
+      {sessionNotice && <p className="lesson-session-notice" role="status">{sessionNotice}</p>}
 
       <div className="chat-layout">
         {/* Main chat panel */}
@@ -145,7 +202,7 @@ export function ChatPage() {
 
           {/* Message composer */}
           <div className="chat-compose-area">
-            <ChatComposer courseId={course.id} />
+            <ChatComposer courseId={course.id} conversationId={selectedConversation ?? undefined} />
 
             <small className="privacy-note">
               ✦ TutorIA puede cometer errores. Contrasta información importante
@@ -188,17 +245,36 @@ export function ChatPage() {
           <div className="context-subheading">
             <strong>Materiales del curso</strong>
 
-            <Link to={`/materiales?courseId=${course.id}`}>
+            <Link to={`/cursos/${course.id}/materiales`}>
               Ver todos →
             </Link>
           </div>
 
-          {materials.slice(0, 3).map((file) => (
-            <div className="context-file" key={file.id}>
-              <span className="file-icon">TXT</span>
-              {file.name}
-            </div>
-          ))}
+          {materials.slice(0, 3).map((file) => {
+
+            const FileICon = chooseIcon(file.name)
+
+            const extensionIndex = file.name.lastIndexOf('.')
+
+            const filename = extensionIndex > 0
+              ? file.name.slice(0, extensionIndex)
+              : file.name
+
+            const extension = extensionIndex > 0
+              ? file.name.slice(extensionIndex)
+              : ''
+
+            return (
+              <div className="context-file" key={file.id}>
+                <FileICon className="file-icon" />
+                {/* {file.name} */}
+                <span className="context-file-name" title={file.name}>
+                  <span className="context-file-name-start">{filename}</span>
+                  <span className="context-file-name-end">{extension}</span>
+                </span>
+              </div>
+            )
+          })}
 
           {materials.length === 0 && (
             <p className="context-empty">
@@ -208,7 +284,7 @@ export function ChatPage() {
 
           <Link
             className="add-material-link"
-            to={`/materiales?courseId=${course.id}`}
+            to={`/cursos/${course.id}/materiales`}
           >
             ＋ Añadir material
           </Link>

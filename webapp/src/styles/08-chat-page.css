@@ -1,0 +1,345 @@
+/* ============================================================
+   9. CHAT PAGE
+   ============================================================ */
+
+.chat-page {
+  max-width: 1400px;
+  margin: 0 auto;
+}
+
+/* Course heading */
+
+.chat-course-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+
+  padding-bottom: 15px;
+  border-bottom: 1px solid var(--border);
+}
+
+.course-emblem {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+
+  width: 40px;
+  height: 40px;
+
+  border-radius: 11px;
+
+  background: color-mix(in srgb, var(--mauve) 12%, var(--surface));
+  color: var(--mauve);
+
+  font-size: 19px;
+}
+
+.blue-emblem {
+  background: color-mix(in srgb, var(--blue) 12%, var(--surface));
+  color: var(--blue);
+}
+
+.green-emblem {
+  background: color-mix(in srgb, var(--green) 12%, var(--surface));
+  color: var(--green);
+}
+
+.chat-course-title h1 {
+  margin: 0;
+
+  color: var(--text-strong);
+  font: 700 18px Manrope, sans-serif;
+}
+
+.chat-course-title p {
+  margin: 4px 0 0;
+
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
+/* Chat layout */
+
+.chat-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  gap: 15px;
+
+  padding-top: 15px;
+}
+
+/* Main chat panel */
+
+.chat-main-panel {
+  display: flex;
+  flex-direction: column;
+
+  min-width: 0;
+  height: min(760px, calc(100vh - 170px));
+  min-height: 510px;
+
+  border: 1px solid var(--border);
+  border-radius: 13px;
+
+  background: var(--surface);
+}
+
+.chat-session-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+
+  min-height: 43px;
+  padding: 0 15px;
+
+
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
+.live-dot {
+  width: 7px;
+  height: 7px;
+
+  border-radius: 50%;
+  background: var(--green);
+}
+
+/* Messages */
+
+.messages-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overflow-x: hidden;
+
+  padding: 16px 18px;
+}
+
+.session-date {
+  margin: 0 auto 20px;
+
+  color: var(--text-faint);
+  font-size: 9px;
+  text-align: center;
+}
+
+.assistant-message,
+.user-message {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+
+  margin: 15px 0;
+}
+
+.assistant-avatar {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+
+  width: 26px;
+  height: 26px;
+
+  border-radius: 9px;
+
+  color: var(--mauve);
+  background: color-mix(in srgb, var(--mauve) 12%, var(--surface));
+}
+
+.assistant-body {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 790px;
+  overflow-wrap: anywhere;
+}
+
+.message-author {
+  margin: 3px 0 7px;
+
+  color: var(--text-strong);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.message-author small {
+  margin-left: 5px;
+
+  color: var(--text-faint);
+  font-weight: 400;
+}
+
+.message-content {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.message-content p {
+  margin: 6px 0 11px;
+}
+
+.message-content :is(h1, h2, h3) {
+  color: var(--text-strong);
+  font-family: Manrope, sans-serif;
+}
+
+.message-content pre {
+  max-width: 100%;
+  overflow: auto;
+  padding: 10px;
+  border-radius: 8px;
+  background: var(--mantle);
+}
+
+.message-sources { position: relative; display: inline-block; margin-top: 5px; }
+.message-action { display: inline-flex; align-items: center; gap: 5px; padding: 4px 7px; border: 0; border-radius: 6px; background: transparent; color: var(--text-muted); font-size: 10px; }
+.message-action:hover { background: var(--surface-soft); color: var(--text-strong); }
+.message-sources-backdrop { position: fixed; z-index: 100; inset: 0; display: grid; place-items: center; padding: 24px; background: rgba(20, 20, 30, .22); }
+.message-sources-popup { width: min(520px, 100%); max-height: min(70vh, 560px); overflow: auto; padding: 16px 20px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); }
+.message-sources-popup ul { margin: 0; padding-left: 18px; }
+.message-sources-popup li + li { margin-top: 9px; }
+.message-sources-popup blockquote { margin: 4px 0 0; color: var(--text-muted); }
+.message-copy-button { margin-top: 4px; }
+
+/* User messages */
+
+.user-message {
+  justify-content: flex-end;
+  align-items: flex-end;
+}
+
+.user-bubble {
+  max-width: 75%;
+  padding: 10px 13px;
+
+  border-radius: 12px 12px 2px 12px;
+
+  background: color-mix(in srgb, var(--mauve) 13%, var(--surface));
+}
+
+.user-bubble p {
+  margin: 0;
+}
+
+.message-avatar {
+  width: 27px;
+  height: 27px;
+
+  font-size: 9px;
+}
+
+/* Chat composer */
+
+.chat-compose-area {
+  padding: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.composer {
+  padding: 10px 12px;
+
+  border: 1px solid var(--border-strong);
+  border-radius: 11px;
+
+  background: var(--surface);
+}
+
+.composer textarea {
+  display: block;
+
+  width: 100%;
+  min-height: 30px;
+
+  resize: vertical;
+
+  border: 0;
+  outline: 0;
+
+  background: transparent;
+  color: var(--text);
+
+  font-size: 12px;
+  margin-bottom: 5px;
+}
+
+.composer-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.composer-toolbar > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.composer-hint,
+.privacy-note {
+  color: var(--text-faint);
+  font-size: 10px;
+  align-items:center;
+}
+
+.tool-button {
+  padding: 6px 8px;
+
+  border: 0;
+  border-radius: 6px;
+
+  background: var(--surface-soft);
+  color: var(--text-muted);
+
+  font-size: 10px;
+}
+
+.send-button {
+  padding: 8px 12px;
+
+  border: 0;
+  border-radius: 7px;
+
+  color: white;
+  background: var(--mauve);
+
+  font-size: 10px;
+}
+
+.privacy-note {
+  display: block;
+  margin: 9px 3px 0;
+}
+
+.response-placeholder {
+  margin: 9px 0;
+  padding: 10px;
+
+  border-radius: 8px;
+
+  background: var(--surface-soft);
+  color: var(--text-muted);
+
+  font-size: 10px;
+}
+
+.typing-dots::after {
+  content: "";
+  display: inline-block;
+  margin-left: 5px;
+  text-align: left;
+  color: var(--mauve); 
+  animation: typing-pulse 1.5s steps(4, end) infinite;
+}
+
+@keyframes typing-pulse {
+  0%   { content: ""; }
+  25%  { content: "•"; }
+  50%  { content: "• •"; }
+  75%  { content: "• • •"; }
+  100% { content: ""; }
+}

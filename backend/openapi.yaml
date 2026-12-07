@@ -50,11 +50,11 @@ paths:
               $ref: '#/components/schemas/RegisterRequest'
       responses:
         '201':
-          description: Usuario registrado y sesión iniciada
+          description: Usuario activo registrado, sin verificación obligatoria de correo
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AuthResponse'
+                $ref: '#/components/schemas/RegistrationResponse'
         '409':
           $ref: '#/components/responses/Conflict'
         '422':
@@ -189,8 +189,8 @@ paths:
           $ref: '#/components/responses/NotFound'
     patch:
       tags: [Courses]
-      summary: Configura un curso
-      description: Requiere permisos de propietario o administrador del curso.
+      summary: Actualiza los parámetros de un curso
+      description: Requiere rol de coordinador. Envía rowVersion y al menos uno de los campos editables. rowVersion evita sobrescribir cambios concurrentes.
       requestBody:
         required: true
         content:
@@ -206,15 +206,37 @@ paths:
                 $ref: '#/components/schemas/CourseResponse'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: La versión del curso cambió desde la última lectura
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '422':
+          $ref: '#/components/responses/ValidationError'
     delete:
       tags: [Courses]
-      summary: Elimina un curso
-      description: Requiere permisos de propietario o administrador del curso.
+      summary: Solicita la eliminación de un curso
+      description: Inicia una solicitud de eliminación pendiente. Requiere autenticación y permisos para solicitar el borrado del curso.
       responses:
-        '204':
-          description: Curso eliminado
+        '202':
+          description: Solicitud de eliminación aceptada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeletionResponse'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: El curso debe conservar al menos un coordinador
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '422':
+          $ref: '#/components/responses/ValidationError'
   /courses/{courseId}/leave:
     parameters:
       - $ref: '#/components/parameters/CourseId'
@@ -406,6 +428,16 @@ paths:
     get:
       tags: [Conversations]
       summary: Lista las conversaciones del usuario en el curso
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - name: beforeUpdatedAt
+          in: query
+          schema: { type: string, format: date-time }
+        - name: beforeId
+          in: query
+          schema: { type: string, format: uuid }
       responses:
         '200':
           description: Conversaciones
@@ -415,7 +447,12 @@ paths:
                 $ref: '#/components/schemas/ConversationListResponse'
     post:
       tags: [Conversations]
-      summary: Crea una conversación y realiza una consulta al LLM
+      summary: Crea una conversación y envía la primera pregunta
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 128 }
       requestBody:
         required: true
         content:
@@ -423,16 +460,34 @@ paths:
             schema:
               $ref: '#/components/schemas/AskRequest'
       responses:
-        '201':
-          description: Conversación con la respuesta del LLM
+        '202':
+          description: Pregunta aceptada para procesamiento
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ConversationResponse'
+                $ref: '#/components/schemas/SendResponse'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+
+  /courses/{courseId}/conversations/start:
+    parameters:
+      - $ref: '#/components/parameters/CourseId'
+    post:
+      tags: [Conversations]
+      summary: Inicia una conversación vacía
+      responses:
+        '201':
+          description: Conversación creada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationResponse'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
 
   /courses/{courseId}/conversations/{conversationId}:
     parameters:
@@ -443,14 +498,21 @@ paths:
         schema: { type: string, format: uuid }
     get:
       tags: [Conversations]
-      summary: Retoma una conversación
+      summary: Consulta el historial de una conversación
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+        - name: afterSequence
+          in: query
+          schema: { type: integer, minimum: 0, default: 0 }
       responses:
         '200':
           description: Mensajes de la conversación
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ConversationResponse'
+                $ref: '#/components/schemas/ConversationHistoryResponse'
     delete:
       tags: [Conversations]
       summary: Elimina una conversación
@@ -468,6 +530,11 @@ paths:
     post:
       tags: [Conversations]
       summary: Envía una pregunta a una conversación existente
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 128 }
       requestBody:
         required: true
         content:
@@ -475,12 +542,12 @@ paths:
             schema:
               $ref: '#/components/schemas/AskRequest'
       responses:
-        '201':
-          description: Respuesta del LLM
+        '202':
+          description: Pregunta aceptada para procesamiento
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/MessageResponse'
+                $ref: '#/components/schemas/SendResponse'
 
   /courses/{courseId}/exams:
     parameters:
@@ -498,6 +565,11 @@ paths:
     post:
       tags: [Exams]
       summary: Genera un examen sobre un tema
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 128 }
       requestBody:
         required: true
         content:
@@ -505,12 +577,16 @@ paths:
             schema:
               $ref: '#/components/schemas/GenerateExamRequest'
       responses:
-        '201':
-          description: Examen generado
+        '202':
+          description: Generación aceptada para procesamiento asincrónico
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ExamResponse'
+                $ref: '#/components/schemas/AcceptedExamResponse'
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '422': { $ref: '#/components/responses/ValidationError' }
 
   /courses/{courseId}/exams/{examId}:
     parameters:
@@ -527,26 +603,112 @@ paths:
               schema:
                 $ref: '#/components/schemas/ExamResponse'
 
-  /courses/{courseId}/exams/{examId}/submissions:
+  /courses/{courseId}/jobs/{jobId}:
+    parameters:
+      - $ref: '#/components/parameters/CourseId'
+      - name: jobId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [Exams]
+      summary: Consulta el estado de un trabajo de generación de examen
+      responses:
+        '200':
+          description: Estado del trabajo
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/JobResponse' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /courses/{courseId}/exams/{examId}/attempts:
     parameters:
       - $ref: '#/components/parameters/CourseId'
       - $ref: '#/components/parameters/ExamId'
     post:
       tags: [Exams]
-      summary: Envía y evalúa las respuestas de un examen
+      summary: Inicia o recupera el intento activo del examen
+      responses:
+        '200':
+          description: Intento iniciado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AttemptResponse' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /courses/{courseId}/exams/{examId}/attempts/{attemptId}:
+    parameters:
+      - $ref: '#/components/parameters/CourseId'
+      - $ref: '#/components/parameters/ExamId'
+      - name: attemptId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [Exams]
+      summary: Obtiene el estado y resultado de un intento
+      responses:
+        '200':
+          description: Intento
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AttemptResponse' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /courses/{courseId}/exams/{examId}/attempts/{attemptId}/submissions:
+    parameters:
+      - $ref: '#/components/parameters/CourseId'
+      - $ref: '#/components/parameters/ExamId'
+      - name: attemptId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      tags: [Exams]
+      summary: Entrega las respuestas de un intento
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/SubmitExamRequest'
+              $ref: '#/components/schemas/SubmitAttemptRequest'
       responses:
         '200':
-          description: Resultado evaluado con respuestas correctas y fuentes
+          description: Resultado del intento
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ExamResultResponse'
+                $ref: '#/components/schemas/AttemptResponse'
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /courses/{courseId}/exams/{examId}/attempts/{attemptId}/answers/{answerId}/review:
+    parameters:
+      - $ref: '#/components/parameters/CourseId'
+      - $ref: '#/components/parameters/ExamId'
+      - name: attemptId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - name: answerId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    put:
+      tags: [Exams]
+      summary: Revisa manualmente una respuesta de desarrollo
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DevelopmentReviewRequest' }
+      responses:
+        '200':
+          description: Intento actualizado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AttemptResponse' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
 
   /courses/{courseId}/progress:
     parameters:
@@ -561,6 +723,88 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CourseProgressResponse'
+
+  /courses/{courseId}/study-sessions:
+    parameters:
+      - $ref: '#/components/parameters/CourseId'
+    get:
+      tags: [Learning]
+      summary: Lista las sesiones de estudio del curso
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        '200':
+          description: Sesiones de estudio, de la más reciente a la más antigua
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StudySessionListResponse' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [Learning]
+      summary: Inicia o recupera la sesión de estudio abierta
+      responses:
+        '200':
+          description: Sesión de estudio activa
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StudySessionResponse' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /courses/{courseId}/study-sessions/{sessionId}:
+    parameters:
+      - $ref: '#/components/parameters/CourseId'
+      - name: sessionId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [Learning]
+      summary: Obtiene una sesión de estudio
+      responses:
+        '200':
+          description: Sesión solicitada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StudySessionResponse' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /courses/{courseId}/study-sessions/{sessionId}/heartbeat:
+    parameters:
+      - $ref: '#/components/parameters/CourseId'
+      - name: sessionId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      tags: [Learning]
+      summary: Actualiza la actividad reciente de una sesión abierta
+      responses:
+        '200':
+          description: Sesión actualizada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StudySessionResponse' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /courses/{courseId}/study-sessions/{sessionId}/finish:
+    parameters:
+      - $ref: '#/components/parameters/CourseId'
+      - name: sessionId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      tags: [Learning]
+      summary: Finaliza una sesión de estudio
+      responses:
+        '200':
+          description: Sesión finalizada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StudySessionResponse' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
 
   /courses/{courseId}/knowledge-graph:
     parameters:
@@ -742,6 +986,19 @@ components:
       properties:
         email: { type: string, format: email }
         password: { type: string, format: password }
+    RegistrationResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [id, nickname, email, displayName, status]
+          properties:
+            id: { type: string, format: uuid }
+            nickname: { type: string }
+            email: { type: string, format: email }
+            displayName: { type: string }
+            status: { type: string, enum: [active] }
     AuthResponse:
       type: object
       required: [data]
@@ -797,15 +1054,42 @@ components:
       type: object
       required: [data]
       properties:
-        data: { $ref: '#/components/schemas/Course' }
+        data: { $ref: '#/components/schemas/CourseData' }
     CourseListResponse:
       type: object
       required: [data]
       properties:
         data:
           type: array
-          items: { $ref: '#/components/schemas/Course' }
+          items: { $ref: '#/components/schemas/CourseData' }
         meta: { $ref: '#/components/schemas/Pagination' }
+    CourseData:
+      type: object
+      required: [id, name, description, objectives, subject, color, icon, status, myRole, ownerId, rowVersion]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        description: { type: string }
+        objectives: { type: string }
+        subject: { type: string }
+        color: { type: string }
+        icon: { type: string }
+        status: { type: string, enum: [active, archived] }
+        myRole: { type: string, enum: [coordinator, student] }
+        ownerId: { type: [string, 'null'], format: uuid }
+        rowVersion: { type: integer, minimum: 1 }
+        members:
+          type: [array, 'null']
+          items: { $ref: '#/components/schemas/CourseMember' }
+    CourseMember:
+      type: object
+      required: [userId, displayName, role, joinedAt, rowVersion]
+      properties:
+        userId: { type: string, format: uuid }
+        displayName: { type: string }
+        role: { type: string, enum: [coordinator, student] }
+        joinedAt: { type: string, format: date-time }
+        rowVersion: { type: integer, minimum: 1 }
     CreateCourseRequest:
       type: object
       required: [name, description, objectives]
@@ -818,13 +1102,27 @@ components:
         icon: { type: string }
     UpdateCourseRequest:
       type: object
-      minProperties: 1
+      required: [rowVersion]
+      minProperties: 2
       properties:
-        name: { type: string, minLength: 1, maxLength: 200 }
+        rowVersion: { type: integer, minimum: 1 }
+        name: { type: string, minLength: 1, maxLength: 100 }
         description: { type: string }
         objectives: { type: string }
-        color: { type: string }
-        icon: { type: string }
+        subject: { type: string, maxLength: 150 }
+        color: { type: string, enum: [mauve, blue, green, peach, pink, yellow, teal, lavender] }
+        icon: { type: string, maxLength: 16 }
+    DeletionResponse:
+      type: object
+      required: [data]
+      properties:
+        data: { $ref: '#/components/schemas/DeletionReceipt' }
+    DeletionReceipt:
+      type: object
+      required: [requestId, status]
+      properties:
+        requestId: { type: string, format: uuid }
+        status: { type: string, enum: [deletion_pending] }
     Member:
       type: object
       required: [userId, displayName, role, joinedAt]
@@ -955,12 +1253,12 @@ components:
         data: { $ref: '#/components/schemas/Message' }
     Conversation:
       type: object
-      required: [id, courseId, title, messages, createdAt, updatedAt]
+      required: [id, courseId, title, status, createdAt, updatedAt]
       properties:
         id: { type: string, format: uuid }
         courseId: { type: string, format: uuid }
         title: { type: string }
-        messages: { type: array, items: { $ref: '#/components/schemas/Message' } }
+        status: { type: string, enum: [active, closed] }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
     ConversationResponse:
@@ -970,9 +1268,38 @@ components:
         data: { $ref: '#/components/schemas/Conversation' }
     ConversationListResponse:
       type: object
-      required: [data]
+      required: [data, nextCursor]
       properties:
         data: { type: array, items: { $ref: '#/components/schemas/Conversation' } }
+        nextCursor:
+          oneOf:
+            - $ref: '#/components/schemas/ConversationCursor'
+            - type: 'null'
+    ConversationCursor:
+      type: object
+      required: [beforeUpdatedAt, beforeId]
+      properties:
+        beforeUpdatedAt: { type: string, format: date-time }
+        beforeId: { type: string, format: uuid }
+    ConversationHistoryResponse:
+      type: object
+      required: [data, messages, nextAfterSequence]
+      properties:
+        data: { $ref: '#/components/schemas/Conversation' }
+        messages: { type: array, items: { $ref: '#/components/schemas/Message' } }
+        nextAfterSequence: { type: integer, nullable: true }
+    SendResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [conversationId, messageId, generationId, jobId]
+          properties:
+            conversationId: { type: string, format: uuid }
+            messageId: { type: string, format: uuid }
+            generationId: { type: string, format: uuid }
+            jobId: { type: string, format: uuid }
     AskRequest:
       type: object
       required: [question]
@@ -1025,12 +1352,80 @@ components:
       type: object
       required: [topic, questionCount]
       properties:
-        topic: { type: string, minLength: 1 }
-        questionCount: { type: integer, minimum: 1, maximum: 50 }
-        durationMinutes: { type: integer, minimum: 1, default: 30 }
+        topic: { type: string, minLength: 1, maxLength: 255 }
+        questionCount: { type: integer, minimum: 1, maximum: 20 }
+        durationMinutes: { type: integer, minimum: 1, maximum: 120, default: 30 }
         questionTypes:
           type: array
+          minItems: 1
+          maxItems: 4
           items: { type: string, enum: [alternatives, multiple, development, true-false] }
+    AcceptedExamResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [generationId, jobId]
+          properties:
+            generationId: { type: string, format: uuid }
+            jobId: { type: string, format: uuid }
+    JobResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [id, kind, targetId, state, attempts, maxAttempts, runAfter, deadlineAt, errorCode, createdAt]
+          properties:
+            id: { type: string, format: uuid }
+            kind: { type: string, enum: [ingest_document, generate_chat, generate_exam] }
+            targetId: { type: string, format: uuid }
+            state: { type: string, enum: [queued, running, succeeded, failed] }
+            attempts: { type: integer }
+            maxAttempts: { type: integer }
+            runAfter: { type: string, format: date-time }
+            deadlineAt: { type: string, format: date-time }
+            errorCode: { type: string, nullable: true }
+            createdAt: { type: string, format: date-time }
+    SubmitAttemptRequest:
+      type: object
+      required: [answers]
+      properties:
+        answers:
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            required: [questionId]
+            properties:
+              questionId: { type: string, format: uuid }
+              selectedOptionIds: { type: array, maxItems: 6, items: { type: string, format: uuid } }
+              textAnswer: { type: string, maxLength: 20000, nullable: true }
+    DevelopmentReviewRequest:
+      type: object
+      required: [points, feedback]
+      properties:
+        points: { type: number, minimum: 0, maximum: 999.99999 }
+        feedback: { type: string, minLength: 1, maxLength: 10000 }
+    AttemptResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [id, examId, attemptNo, status, startedAt, deadlineAt, submittedAt, gradedAt, scorePercent, answers]
+          properties:
+            id: { type: string, format: uuid }
+            examId: { type: string, format: uuid }
+            attemptNo: { type: integer }
+            status: { type: string, enum: [in_progress, expired, graded, needs_review, invalidated] }
+            startedAt: { type: string, format: date-time }
+            deadlineAt: { type: string, format: date-time }
+            submittedAt: { type: string, format: date-time, nullable: true }
+            gradedAt: { type: string, format: date-time, nullable: true }
+            scorePercent: { type: number, nullable: true }
+            answers: { type: array, items: { type: object } }
     SubmitExamRequest:
       type: object
       required: [answers]
@@ -1096,6 +1491,26 @@ components:
       required: [data]
       properties:
         data: { $ref: '#/components/schemas/CourseProgress' }
+    StudySession:
+      type: object
+      required: [id, courseId, startedAt, lastHeartbeatAt, endedAt, activeSeconds]
+      properties:
+        id: { type: string, format: uuid }
+        courseId: { type: string, format: uuid }
+        startedAt: { type: string, format: date-time }
+        lastHeartbeatAt: { type: string, format: date-time }
+        endedAt: { type: string, format: date-time, nullable: true }
+        activeSeconds: { type: integer, minimum: 0 }
+    StudySessionResponse:
+      type: object
+      required: [data]
+      properties:
+        data: { $ref: '#/components/schemas/StudySession' }
+    StudySessionListResponse:
+      type: object
+      required: [data]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/StudySession' } }
     KnowledgeGraphResponse:
       type: object
       required: [data]
