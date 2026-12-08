@@ -67,13 +67,13 @@ export async function updateStudySession(courseId: string, sessionId: string, ac
   return response.data
 }
 
-export async function previewCourseGraph(courseId: string, text: string, title: string, targetConcepts: number | null): Promise<GraphProposal> {
+export async function previewCourseGraph(courseId: string, documentIds: string[], sources: { sourceId: string; title: string; text: string }[], targetConcepts: number | null): Promise<GraphProposal> {
   const response = await request<JsonApiResponse<GraphProposal>>(
     `/courses/${encodeURIComponent(courseId)}/knowledge-graph/preview`,
     'No se pudo generar la propuesta del grafo.',
     {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
-        sources: [{ sourceId: 'uploaded-text', title, text }],
+        documentIds, sources,
         targetConcepts, includePrerequisites: true,
       })
     },

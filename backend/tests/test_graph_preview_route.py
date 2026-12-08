@@ -208,3 +208,53 @@ def test_preview_accepts_pdf_and_passes_converted_text_to_graph_generator(monkey
 
     assert response.status_code == 200
     assert response.json()["data"]["inputs"][0]["title"] == "apuntes.pdf"
+
+
+def test_preview_uses_active_document_chunks_and_checks_real_length(monkeypatch):
+    course_id, document_id = uuid4(), uuid4()
+    state = {"open": False, "length": 20, "ready": True, "calls": 0}
+
+    @contextmanager
+    def fake_transaction():
+        state["open"] = True
+        try:
+            yield object()
+        finally:
+            state["open"] = False
+
+    monkeypatch.setattr(graph_preview, "transaction", fake_transaction)
+    monkeypatch.setattr(graph_preview, "get_session_user", lambda *_: uuid4())
+    monkeypatch.setattr(graph_preview, "set_user_context", lambda *_: None)
+    monkeypatch.setattr(graph_preview, "get_member_course",
+                        lambda *_: SimpleNamespace(my_role="coordinator", status="active"))
+
+    def chunks(connection, cid, did):
+        assert state["open"]
+        assert (cid, did) == (course_id, document_id)
+        return [{"title": "apuntes.pdf", "text_length": state["length"],
+                 "ordinal": 0, "section_path": ["Tema"], "text": "Texto procesado",
+                 "token_estimate": 4}] if state["ready"] else []
+
+    def generate(sources, **kwargs):
+        assert not state["open"]
+        assert sources[0].source_id == str(document_id)
+        assert sources[0].fragments[0].text == "Texto procesado"
+        state["calls"] += 1
+        return graph_preview.PreviewResponse(data=graph_preview.GraphPreview.model_validate({
+            "model": "test", "inputs": [], "nodes": [], "edges": [], "merges": [],
+            "parameters": {"targetConcepts": None, "includePrerequisites": False},
+            "stages": {"consolidation": "skipped", "prerequisites": "skipped"},
+        }))
+
+    monkeypatch.setattr(graph_preview, "get_graph_document_chunks", chunks)
+    monkeypatch.setattr(graph_preview, "_generate_preview", generate)
+    client = TestClient(http_api.app)
+    url = f"/api/v1/courses/{course_id}/knowledge-graph/preview"
+    headers = {"Authorization": f"Bearer {'A' * 43}"}
+    body = {"documentIds": [str(document_id)]}
+    assert client.post(url, json=body, headers=headers).status_code == 200
+    state["length"] = graph_preview._MAX_TEXT_CHARS + 1
+    assert client.post(url, json=body, headers=headers).status_code == 422
+    state["ready"] = False
+    assert client.post(url, json=body, headers=headers).status_code == 422
+    assert state["calls"] == 1

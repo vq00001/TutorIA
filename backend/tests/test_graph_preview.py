@@ -150,3 +150,27 @@ def test_rejects_empty_or_duplicate_text_sources():
         generate_graph_preview([source, source], config())
     with pytest.raises(ValueError, match="INVALID_TARGET_CONCEPT_COUNT"):
         generate_graph_preview([source], config(), target_concepts=0)
+
+
+def test_processed_sources_reuse_fragments_without_chunking(monkeypatch):
+    from backend.knowledge_graph import preview
+
+    def unexpected_chunking(*args):
+        pytest.fail("Processed documents must not be chunked again")
+
+    monkeypatch.setattr(preview, "chunk_text", unexpected_chunking)
+    source = preview.ProcessedSource(
+        "document-id", "apuntes.pdf",
+        [preview.ProcessedFragment(3, ["Tema"], "Texto procesado", 4)],
+    )
+
+    def extract(fragments, *_):
+        assert fragments[0]["text"] == "Texto procesado"
+        assert fragments[0]["token_estimate"] == 4
+        return {"tema": {"label": "Tema", "description": "", "source_ids": {("document-id", 3)}}}
+
+    monkeypatch.setattr(preview, "extract_candidates", extract)
+    result = preview.generate_graph_preview([source], config())
+    assert result.inputs[0].fragment_count == 1
+    assert result.nodes[0].sources[0].chunk_index == 3
+    assert result.nodes[0].sources[0].section_path == ["Tema"]

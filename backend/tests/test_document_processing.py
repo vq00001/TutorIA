@@ -236,3 +236,24 @@ def test_processing_permissions_and_delete_remove_derivatives(postgres, processi
             )
             == 0
         )
+
+
+def test_graph_fragments_only_expose_active_processed_course_documents(postgres, processing_context):
+    from db.processing import get_graph_document_chunks
+
+    course, document, _, owner, outsider = processing_context
+    run = _start(postgres, processing_context)
+    _as_role(postgres, "api", owner)
+    assert not get_graph_document_chunks(postgres, course, document)
+
+    _as_role(postgres, "worker", owner)
+    assert _publish(postgres, run)
+    _as_role(postgres, "api", owner)
+    chunks = get_graph_document_chunks(postgres, course, document)
+    assert len(chunks) == 1
+    assert chunks[0]["text"] == SOURCE
+    assert chunks[0]["text_length"] == len(SOURCE)
+    assert chunks[0]["section_path"] == ["Sección"]
+    assert not get_graph_document_chunks(postgres, uuid4(), document)
+    _as_role(postgres, "api", outsider)
+    assert not get_graph_document_chunks(postgres, course, document)

@@ -11,8 +11,9 @@ from pydantic import BaseModel, Field, model_validator
 from ...core.config import Config
 from ...db.connection import set_user_context, transaction
 from ...db.courses import get_member_course
+from ...db.processing import get_graph_document_chunks
 from ...db.sessions import get_session_user
-from ...knowledge_graph.preview import GraphPreview, TextSource, generate_graph_preview
+from ...knowledge_graph.preview import GraphPreview, ProcessedFragment, ProcessedSource, TextSource, generate_graph_preview
 from .dependencies import BearerToken, ErrorResponse, InvalidSession, error_response
 
 router = APIRouter(prefix="/courses/{courseId}", tags=["Learning"])
@@ -22,16 +23,20 @@ _PREVIEW_TIMEOUT_SECONDS = 600
 
 
 class PreviewRequest(BaseModel):
-    sources: list[TextSource] = Field(min_length=1, max_length=10)
+    sources: list[TextSource] = Field(default_factory=list, max_length=10)
+    documentIds: list[UUID] = Field(default_factory=list, max_length=10)
     targetConcepts: int | None = Field(default=None, ge=1)
     includePrerequisites: bool = False
 
     @model_validator(mode="after")
     def check_sources(self):
+        if not 1 <= len(self.sources) + len(self.documentIds) <= 10:
+            raise ValueError("INVALID_GRAPH_SOURCE_COUNT")
+        ids = [source.source_id for source in self.sources] + [str(d) for d in self.documentIds]
+        if len(set(ids)) != len(ids):
+            raise ValueError("DUPLICATE_GRAPH_SOURCE_ID")
         if sum(len(source.text) for source in self.sources) > _MAX_TEXT_CHARS:
             raise ValueError("GRAPH_PREVIEW_TEXT_TOO_LARGE")
-        if len({source.source_id for source in self.sources}) != len(self.sources):
-            raise ValueError("DUPLICATE_GRAPH_SOURCE_ID")
         return self
 
 
@@ -48,8 +53,30 @@ def graph_preview(courseId: UUID, payload: PreviewRequest, token: BearerToken):
     denied = _authorize_preview(courseId, token)
     if denied is not None:
         return denied
+    sources: list[TextSource | ProcessedSource] = list(payload.sources)
+    if payload.documentIds:
+        total = sum(len(source.text) for source in payload.sources)
+        with transaction() as connection:
+            user_id = get_session_user(connection, token)
+            if user_id is None:
+                raise InvalidSession
+            set_user_context(connection, user_id)
+            for document_id in payload.documentIds:
+                chunks = get_graph_document_chunks(connection, courseId, document_id)
+                if not chunks:
+                    return error_response(422, "GRAPH_SOURCE_NOT_READY",
+                                          "El documento no está disponible o no se ha procesado.")
+                total += chunks[0]["text_length"]
+                if total > _MAX_TEXT_CHARS:
+                    return error_response(422, "GRAPH_PREVIEW_TEXT_TOO_LARGE",
+                                          "El contenido combinado supera los 200 000 caracteres.")
+                sources.append(ProcessedSource(
+                    str(document_id), chunks[0]["title"],
+                    [ProcessedFragment(row["ordinal"], row["section_path"], row["text"],
+                                       row["token_estimate"]) for row in chunks],
+                ))
     return _generate_preview(
-        payload.sources,
+        sources,
         target_concepts=payload.targetConcepts,
         include_prerequisites=payload.includePrerequisites,
     )
@@ -119,7 +146,7 @@ def _authorize_preview(course_id: UUID, token: str):
 
 
 def _generate_preview(
-    sources: list[TextSource], *, target_concepts: int | None, include_prerequisites: bool
+    sources: list[TextSource | ProcessedSource], *, target_concepts: int | None, include_prerequisites: bool
 ):
 
     deadline = monotonic() + _PREVIEW_TIMEOUT_SECONDS

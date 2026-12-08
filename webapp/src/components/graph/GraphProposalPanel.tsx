@@ -1,9 +1,7 @@
 import { applyCourseGraph, previewCourseGraph, previewCourseGraphPdf, type GraphProposal } from '../../services/databaseApi'
 import { useState, type FormEvent } from 'react'
-import { authorizedFetch } from '../../services/authApi'
 import type { MaterialFile } from '../../types'
 import { compatible_file_formats } from '../../types'
-type GraphSource = { title: string; text: string; pdf?: File }
 
 const MAX_TEXT_BYTES = 800_000
 const MAX_PDF_BYTES = 20 * 1024 * 1024
@@ -55,74 +53,18 @@ export function GraphProposalPanel({
         return
       }
 
-      // Descargar materiales seleccionados
-      const sources = await Promise.all(
-        selectedIds.map(async (id) => {
-          const material = materials.find((item) => item.id === id)
+      const sources = uploadedFile
+        ? [{ sourceId: 'uploaded-text', title: uploadedFile.name, text: await uploadedFile.text() }]
+        : []
 
-          if (!material) return null
-
-          const response = await authorizedFetch(
-            `/api/v1/courses/${encodeURIComponent(courseId)}/documents/${encodeURIComponent(id)}/download`
-          )
-
-          if (!response.ok) {
-            throw new Error(`No se pudo leer ${material.name}.`)
-          }
-
-          return {
-            title: material.name,
-            text: await response.text(),
-          }
-        })
-      )
-
-      const usableSources = sources.filter(
-        (item): item is { title: string; text: string } => Boolean(item)
-      )
-
-      // Incorporar archivo de texto subido
-      if (uploadedFile) {
-        usableSources.push({
-          title: uploadedFile.name,
-          text: await uploadedFile.text(),
-        })
-      }
-
-      if (!usableSources.length) {
+      if (!selectedIds.length && !sources.length) {
         throw new Error('Selecciona al menos un archivo.')
       }
-
-      // Validar contenido de las fuentes
-      const invalidSource = usableSources.find(
-        (item) =>
-          !item.text.trim() ||
-          item.text.length > MAX_TEXT_LENGTH
-      )
-
-      if (invalidSource) {
-        throw new Error(
-          `${invalidSource.title} debe contener entre 1 y 200 000 caracteres.`
-        )
+      if (sources.some((source) => !source.text.trim() || source.text.length > MAX_TEXT_LENGTH)) {
+        throw new Error('El archivo de texto debe contener entre 1 y 200 000 caracteres.')
       }
 
-      // Combinar los materiales en una sola fuente
-      const combinedText = usableSources
-        .map((item) => `# ${item.title}\n\n${item.text}`)
-        .join('\n\n---\n\n')
-
-      if (combinedText.length > MAX_TEXT_LENGTH) {
-        throw new Error(
-          'El contenido combinado supera los 200 000 caracteres. Reduce la cantidad de materiales seleccionados.'
-        )
-      }
-
-      const result = await previewCourseGraph(
-        courseId,
-        combinedText,
-        'Materiales seleccionados',
-        targetConcepts
-      )
+      const result = await previewCourseGraph(courseId, selectedIds, sources, targetConcepts)
 
       setProposal(result)
     } catch (cause) {
