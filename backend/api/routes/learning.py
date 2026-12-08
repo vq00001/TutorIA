@@ -5,7 +5,7 @@ from datetime import date, datetime
 from typing import Generic, Literal, TypeVar
 from uuid import UUID
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pydantic.alias_generators import to_camel
@@ -27,7 +27,7 @@ from ...db.learning_plans import (
     list_learning_goals,
     set_learning_goal_status,
 )
-from ...db.learning_progress import list_concept_mastery
+from ...db.learning_progress import list_concept_mastery, list_recent_graded_exams
 from .dependencies import AuthenticatedConnection, ErrorResponse, error_response
 
 router = APIRouter(prefix="/courses/{courseId}", tags=["Learning"])
@@ -81,6 +81,16 @@ class Mastery(LearningRow):
     evidence_count: int
     score: float
     level: str
+
+
+class RecentExam(LearningRow):
+    id: UUID
+    exam_id: UUID
+    title: str
+    completed_at: datetime
+    score: float
+    concepts_evaluated: int
+    concept_ids: list[UUID]
 
 
 class Goal(LearningRow):
@@ -179,6 +189,26 @@ def progress(courseId: UUID, connection: AuthenticatedConnection):
             Mastery.model_validate(dict(row)) for row in list_concept_mastery(connection, courseId)
         ]
     )
+
+
+@router.get(
+    "/progress/recent-exams",
+    response_model=Result[list[RecentExam]],
+    responses=_ERRORS,
+)
+def recent_progress_exams(
+    courseId: UUID,
+    connection: AuthenticatedConnection,
+    limit: int = Query(default=10, ge=1, le=100),
+):
+    if get_member_course(connection, courseId) is None:
+        return _missing()
+    results = []
+    for row in list_recent_graded_exams(connection, courseId, limit=limit):
+        item = dict(row)
+        item["concepts_evaluated"] = len(item["concept_ids"])
+        results.append(RecentExam.model_validate(item))
+    return Result(data=results)
 
 
 @router.post(

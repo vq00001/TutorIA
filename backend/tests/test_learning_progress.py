@@ -1,3 +1,4 @@
+from contextlib import nullcontext
 from dataclasses import replace
 from decimal import Decimal
 from uuid import uuid4
@@ -5,6 +6,11 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import insert, update
 from sqlalchemy.exc import IntegrityError, ProgrammingError
+from fastapi.testclient import TestClient
+
+from backend.api import app as http_api
+from backend.api.routes import dependencies
+from backend.db.sessions import issue_session
 
 from db.exam_attempts import (
     ExamAnswer,
@@ -139,3 +145,33 @@ def test_exam_concept_is_optional_and_must_belong_to_course(postgres, progress_c
     _submit_choice(postgres, course, exam, question, correct=True)
     (row,) = list_concept_mastery(postgres, course)
     assert (row["concept_id"], row["evidence_count"]) == (concept, 0)
+
+
+def test_recent_progress_exams_return_only_graded_user_results(
+    postgres, progress_context, monkeypatch
+):
+    owner, peer, course, other_course = progress_context
+    concept = create_concept(postgres, course, label="Funciones")
+    _, exam, (question,) = _exam(postgres, course, [replace(ALTERNATIVES, concept_id=concept)])
+    _submit_choice(postgres, course, exam, question, correct=True)
+    _, pending_exam, _ = _exam(postgres, course, [replace(ALTERNATIVES, concept_id=concept)])
+    start_exam_attempt(postgres, course, pending_exam)
+
+    monkeypatch.setattr(dependencies, "transaction", lambda: nullcontext(postgres))
+    client = TestClient(http_api.app)
+    endpoint = f"/api/v1/courses/{course}/progress/recent-exams"
+    owner_headers = {"Authorization": f"Bearer {issue_session(postgres, owner)}"}
+    peer_headers = {"Authorization": f"Bearer {issue_session(postgres, peer)}"}
+
+    own = client.get(endpoint, headers=owner_headers)
+    assert own.status_code == 200
+    [result] = own.json()["data"]
+    assert result["examId"] == str(exam)
+    assert result["title"]
+    assert result["score"] == 100
+    assert result["conceptIds"] == [str(concept)]
+    assert result["conceptsEvaluated"] == 1
+    assert client.get(endpoint, headers=peer_headers).json()["data"] == []
+    other_course_progress = f"/api/v1/courses/{other_course}/progress/recent-exams"
+    assert client.get(other_course_progress, headers=peer_headers).status_code == 404
+    assert client.get(endpoint + "?limit=0", headers=owner_headers).status_code == 422

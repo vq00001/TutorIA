@@ -6,7 +6,19 @@ import type { GraphologyEdgeExport, GraphologyExport, GraphologyNodeExport } fro
 
 const record = (value: unknown): Record<string, unknown> => value && typeof value === 'object' ? value as Record<string, unknown> : {}
 /** Reusable Sigma renderer. Placement and data fetching belong to the parent page. */
-export function KnowledgeGraph({ data, className = '' }: { data: GraphologyExport; className?: string }) {
+export function KnowledgeGraph({
+  data,
+  className = '',
+  nodeColors = {},
+  selectedNodeId,
+  onNodeSelect,
+}: {
+  data: GraphologyExport
+  className?: string
+  nodeColors?: Record<string, string>
+  selectedNodeId?: string
+  onNodeSelect?: (nodeId: string) => void
+}) {
   const ref = useRef<HTMLDivElement>(null)
   const [error, setError] = useState('')
   const labels = useMemo(() => {
@@ -27,7 +39,7 @@ export function KnowledgeGraph({ data, className = '' }: { data: GraphologyExpor
         const key = String(tuple?.[0] ?? object.key)
         const attrs = record(tuple?.[1] ?? object.attributes)
         const angle = 2 * Math.PI * index / Math.max(data.nodes.length, 1)
-        graph.addNode(key, { ...attrs, label: String(attrs.label ?? key), x: Number(attrs.x ?? .5 + Math.cos(angle) * .35), y: Number(attrs.y ?? .5 + Math.sin(angle) * .35), size: Number(attrs.size ?? 12), color: String(attrs.color ?? '#8839ef') })
+        graph.addNode(key, { ...attrs, label: String(attrs.label ?? key), x: Number(attrs.x ?? .5 + Math.cos(angle) * .35), y: Number(attrs.y ?? .5 + Math.sin(angle) * .35), size: Number(attrs.size ?? 12), color: nodeColors[key] ?? String(attrs.color ?? '#8839ef') })
       })
       data.edges.forEach((edge, index) => {
         const tuple = Array.isArray(edge) ? edge as [string, string, string, Record<string, unknown>?] : undefined
@@ -47,9 +59,15 @@ export function KnowledgeGraph({ data, className = '' }: { data: GraphologyExpor
         labelSize: 12,
         labelWeight: '500',
         stagePadding: 34,
+        nodeReducer: (node, attributes) => ({
+          ...attributes,
+          color: nodeColors[node] ?? String(attributes.color ?? '#8839ef'),
+          size: Number(attributes.size ?? 12) + (node === selectedNodeId ? 4 : 0),
+        }),
       })
+      if (onNodeSelect) renderer.on('clickNode', ({ node }) => onNodeSelect(node))
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'No se pudo cargar el grafo.') }
     return () => renderer?.kill()
-  }, [data])
+  }, [data, nodeColors, onNodeSelect, selectedNodeId])
   return <div className={`knowledge-graph ${className}`}><div className="graph-legend" aria-label="Leyenda del grafo"><span><i className="graph-legend-node" />Concepto <b>{labels.nodes}</b></span><span><i className="graph-legend-edge" />Relación entre conceptos <b>{labels.edges}</b></span><span className="graph-legend-direction">Las flechas indican relaciones dirigidas</span></div><div className="graph-canvas" ref={ref} />{error && <div className="graph-error">No se pudo representar el grafo. {error}</div>}</div>
 }

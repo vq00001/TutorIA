@@ -724,6 +724,25 @@ paths:
               schema:
                 $ref: '#/components/schemas/CourseProgressResponse'
 
+  /courses/{courseId}/progress/recent-exams:
+    parameters:
+      - $ref: '#/components/parameters/CourseId'
+    get:
+      tags: [Learning]
+      summary: Obtiene intentos calificados recientes del usuario en el curso
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 10 }
+      responses:
+        '200':
+          description: Resultados recientes asociados a los conceptos evaluados
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RecentProgressExamListResponse' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
   /courses/{courseId}/study-sessions:
     parameters:
       - $ref: '#/components/parameters/CourseId'
@@ -1491,6 +1510,24 @@ components:
       required: [data]
       properties:
         data: { $ref: '#/components/schemas/CourseProgress' }
+    RecentProgressExam:
+      type: object
+      required: [id, examId, title, completedAt, score, conceptsEvaluated, conceptIds]
+      properties:
+        id: { type: string, format: uuid, description: Identificador del intento }
+        examId: { type: string, format: uuid }
+        title: { type: string }
+        completedAt: { type: string, format: date-time }
+        score: { type: number, minimum: 0, maximum: 100 }
+        conceptsEvaluated: { type: integer, minimum: 0 }
+        conceptIds:
+          type: array
+          items: { type: string, format: uuid }
+    RecentProgressExamListResponse:
+      type: object
+      required: [data]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/RecentProgressExam' } }
     StudySession:
       type: object
       required: [id, courseId, startedAt, lastHeartbeatAt, endedAt, activeSeconds]

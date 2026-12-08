@@ -6,7 +6,9 @@ from uuid import UUID
 import sqlalchemy as sa
 from sqlalchemy.engine import Connection, RowMapping
 
-from .exam_attempts import exam_attempts, grades
+from .exam_attempts import answers, exam_attempts, grades
+from .exams import exams, questions
+from .generations import generation_runs
 from .learning_catalog import concepts
 
 # La clave del examen elige un solo intento, incluso con transacciones concurrentes.
@@ -84,6 +86,51 @@ def list_mastery_evidence(
 def list_concept_mastery(conn: Connection, course_id: UUID) -> list[RowMapping]:
     """Calcula el dominio de cada concepto visible para el usuario de la transacción."""
     return list(conn.execute(concept_mastery_statement(course_id)).mappings())
+
+
+def list_recent_graded_exams(
+    conn: Connection, course_id: UUID, *, limit: int = 10
+) -> list[RowMapping]:
+    """Devuelve intentos calificados recientes y sus conceptos para el usuario actual."""
+    if not 1 <= limit <= 100:
+        raise ValueError("limit debe estar entre 1 y 100")
+    graded_concept_id = sa.case(
+        (grades.c.answer_id.is_not(None), questions.c.concept_id), else_=None
+    )
+    concept_ids = sa.func.array_remove(
+        sa.func.array_agg(sa.distinct(graded_concept_id)), sa.null()
+    ).label("concept_ids")
+    statement = (
+        sa.select(
+            exam_attempts.c.id,
+            exams.c.id.label("exam_id"),
+            exams.c.title,
+            exam_attempts.c.graded_at.label("completed_at"),
+            exam_attempts.c.score_percent.label("score"),
+            concept_ids,
+        )
+        .select_from(exam_attempts)
+        .join(exams, exams.c.id == exam_attempts.c.exam_id)
+        .join(generation_runs, generation_runs.c.id == exams.c.generation_id)
+        .outerjoin(answers, answers.c.attempt_id == exam_attempts.c.id)
+        .outerjoin(grades, grades.c.answer_id == answers.c.id)
+        .outerjoin(questions, questions.c.id == answers.c.question_id)
+        .where(
+            generation_runs.c.course_id == course_id,
+            exam_attempts.c.status == "graded",
+            exams.c.status == "ready",
+        )
+        .group_by(
+            exam_attempts.c.id,
+            exams.c.id,
+            exams.c.title,
+            exam_attempts.c.graded_at,
+            exam_attempts.c.score_percent,
+        )
+        .order_by(exam_attempts.c.graded_at.desc(), exam_attempts.c.id)
+        .limit(limit)
+    )
+    return list(conn.execute(statement).mappings())
 
 
 def concept_mastery_statement(course_id: UUID):

@@ -46,7 +46,7 @@ function graphData() {
   }
 }
 
-function mountGraph(data, context) {
+function mountGraph(data, context, props = {}) {
   const container = {}
   const effects = []
   const renderers = []
@@ -59,8 +59,10 @@ function mountGraph(data, context) {
       this.settings = sigmaSettings.resolveSettings(settings)
       sigmaSettings.validateSettings(this.settings)
       this.killCalls = 0
+      this.listeners = new Map()
       renderers.push(this)
     }
+    on(event, callback) { this.listeners.set(event, callback) }
     kill() { this.killCalls++ }
   }
   const element = (type, props) => ({ type, props })
@@ -68,6 +70,7 @@ function mountGraph(data, context) {
     react: {
       useRef: () => ({ current: container }),
       useState: () => [error, (value) => { error = value }],
+      useMemo: (factory) => factory(),
       useEffect: (effect) => effects.push(effect),
     },
     'react/jsx-runtime': { jsx: element, jsxs: element },
@@ -108,7 +111,7 @@ function mountGraph(data, context) {
   }
 
   const { KnowledgeGraph } = loadModule(componentPath)
-  KnowledgeGraph({ data })
+  KnowledgeGraph({ data, ...props })
   assert.equal(effects.length, 1)
   cleanup = effects[0]()
   function unmount() {
@@ -201,6 +204,21 @@ test('permite configurar un grafo sin dependencias', (context) => {
   const { graph } = mountGraph({ nodes: [{ key: 'aislado' }], edges: [] }, context)
   assert.equal(graph.order, 1)
   assert.equal(graph.size, 0)
+})
+
+test('colorea los conceptos por dominio y permite seleccionar nodos', (context) => {
+  const selected = []
+  const { graph, renderer } = mountGraph(graphData(), context, {
+    nodeColors: { limites: '#00aa00' },
+    selectedNodeId: 'limites',
+    onNodeSelect: (nodeId) => selected.push(nodeId),
+  })
+  assert.equal(graph.getNodeAttribute('limites', 'color'), '#00aa00')
+  const selectedNode = renderer.settings.nodeReducer('limites', graph.getNodeAttributes('limites'))
+  const otherNode = renderer.settings.nodeReducer('derivadas', graph.getNodeAttributes('derivadas'))
+  assert.equal(selectedNode.size, otherNode.size + 4)
+  renderer.listeners.get('clickNode')({ node: 'derivadas' })
+  assert.deepEqual(selected, ['derivadas'])
 })
 
 const arrowCases = [

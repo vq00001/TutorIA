@@ -5,14 +5,21 @@ const { runInNewContext } = require('node:vm')
 const { test } = require('node:test')
 const ts = require('typescript')
 
+const sharedSource = path.resolve(__dirname, '../src/features/progress/progressData.ts')
 const source = path.resolve(__dirname, '../src/prototypes/progressPreview/progressPreviewData.ts')
+const sharedCompiled = ts.transpileModule(readFileSync(sharedSource, 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+  fileName: sharedSource,
+})
+const shared = { exports: {} }
+runInNewContext(sharedCompiled.outputText, { module: shared, exports: shared.exports }, { filename: sharedSource })
 const compiled = ts.transpileModule(readFileSync(source, 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
   fileName: source,
 })
 const loaded = { exports: {} }
-runInNewContext(compiled.outputText, { module: loaded, exports: loaded.exports }, { filename: source })
-const { parseProgressViewData, summarizeProgress, previewProgressData } = loaded.exports
+runInNewContext(compiled.outputText, { module: loaded, exports: loaded.exports, require: () => shared.exports }, { filename: source })
+const { parseProgressViewData, summarizeProgress, previewProgressData, buildProgressViewData } = loaded.exports
 const copy = (value) => JSON.parse(JSON.stringify(value))
 
 test('valida los datos de muestra y resume los niveles', () => {
@@ -73,7 +80,7 @@ test('rechaza fechas inválidas y admite listas sin resultados', () => {
   assert.deepEqual(JSON.parse(JSON.stringify(parseProgressViewData({ concepts: [], recentExams: [] }))), { concepts: [], recentExams: [] })
 })
 
-const previewPage = readFileSync(path.resolve(__dirname, '../src/prototypes/progressPreview/ProgressPreviewPage.tsx'), 'utf8')
+const previewPage = readFileSync(path.resolve(__dirname, '../src/pages/ProgressOverview.tsx'), 'utf8')
 const previewCss = readFileSync(path.resolve(__dirname, '../src/prototypes/progressPreview/progress-preview.css'), 'utf8')
 
 test('muestra los exámenes después del aviso de dependencias', () => {
@@ -110,8 +117,34 @@ test('rechaza referencias de conceptos inexistentes o repetidos en una evaluaci�
 })
 
 test('mantiene el panel seleccionable y apilado en tamaños estrechos', () => {
-  assert.match(previewPage, /aria-pressed=\{selectedConceptId === concept\.id\}/)
+  const courseProgressPage = readFileSync(path.resolve(__dirname, '../src/pages/CourseProgressPage.tsx'), 'utf8')
+  assert.ok(courseProgressPage.includes("../prototypes/progressPreview/progress-preview.css"))
+  assert.match(previewPage, /id="progress-concept-select"/)
+  assert.match(previewPage, /onNodeSelect=\{onNodeSelect\}/)
   assert.match(previewPage, /progress-concept-details/)
-  assert.match(previewCss, /progress-map-layout\{grid-template-columns:minmax\(0,1fr\)\}/)
-  assert.match(previewCss, /progress-concept-name\{[^}]*overflow-wrap:anywhere/)
+  assert.match(previewCss, /@media\(max-width:800px\)\{[^}]*progress-map-layout\{grid-template-columns:minmax\(0,1fr\)\}/)
+  assert.match(previewCss, /progress-map-graph\{height:220px\}/)
+  assert.match(previewCss, /progress-map-graph \.graph-canvas\{position:absolute;inset:42px 8px 8px;height:auto\}/)
+})
+
+test('adapta las respuestas reales de dominio, grafo y exámenes a la vista', () => {
+  const graph = {
+    nodes: [
+      { key: 'c1', attributes: { label: 'Funciones', description: 'Relaciones entre variables' } },
+      { key: 'c2', attributes: { label: 'Derivadas', description: '' } },
+    ],
+    edges: [{ source: 'c1', target: 'c2' }],
+  }
+  const mapped = buildProgressViewData(
+    [
+      { conceptId: 'c1', label: 'Antiguo', evidenceCount: 0, score: 0.5, level: 'unknown' },
+      { conceptId: 'c2', label: 'Derivadas', evidenceCount: 1, score: 0.67, level: 'developing' },
+    ],
+    [{ id: 'attempt-1', examId: 'exam-1', title: 'Control', completedAt: '2026-11-04T12:00:00Z', score: 80, conceptsEvaluated: 1, conceptIds: ['c2'] }],
+    graph,
+  )
+  assert.equal(mapped.concepts[0].label, 'Funciones')
+  assert.equal(mapped.concepts[0].description, 'Relaciones entre variables')
+  assert.equal(mapped.concepts[1].level, 'developing')
+  assert.equal(mapped.recentExams[0].conceptIds[0], 'c2')
 })
