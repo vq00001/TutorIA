@@ -315,6 +315,13 @@ def get_processing_source(conn: Connection, run_id: UUID) -> RowMapping | None:
     return conn.execute(sa.select(source)).mappings().one_or_none()
 
 
+def get_graph_document_chunks(conn: Connection, course_id: UUID, document_id: UUID):
+    source = sa.func.app.graph_document_chunks(course_id, document_id).table_valued(
+        "title", "text_length", "ordinal", "section_path", "text", "token_estimate"
+    )
+    return conn.execute(sa.select(source).order_by(source.c.ordinal)).mappings().all()
+
+
 def get_processing_course_name(conn: Connection, run_id: UUID) -> str | None:
     """Lee el nombre de la clase de una ejecución accesible al worker."""
     return conn.scalar(sa.select(sa.func.app.document_processing_course_name(run_id)))
@@ -376,6 +383,27 @@ def install_processing(conn: Connection) -> None:
     conn.exec_driver_sql(
         "ALTER TABLE app.processing_runs ADD COLUMN IF NOT EXISTS markdown_key text"
     )
+    conn.exec_driver_sql("""
+        CREATE OR REPLACE FUNCTION app.graph_document_chunks(cid uuid, did uuid)
+        RETURNS TABLE (title varchar, text_length integer, ordinal integer,
+                       section_path text[], text text, token_estimate integer)
+        LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+        AS $$
+            SELECT v.original_name, char_length(r.extracted_text), p.ordinal,
+                   p.section_path, p.text, p.token_estimate
+            FROM app.documents d
+            JOIN app.processing_runs r ON r.id = d.active_run_id
+                AND r.course_id = d.course_id AND r.document_id = d.id
+            JOIN app.document_versions v ON v.id = r.version_id
+            JOIN app.parent_chunks p ON p.run_id = r.id
+                AND p.course_id = d.course_id AND p.document_id = d.id
+            WHERE d.course_id = cid AND d.id = did AND d.status = 'active'
+                AND r.state = 'ready'
+                AND app.has_course_role(cid, ARRAY['coordinator'])
+        $$
+    """)
+    conn.exec_driver_sql("REVOKE ALL ON FUNCTION app.graph_document_chunks(uuid, uuid) FROM PUBLIC")
+    conn.exec_driver_sql("GRANT EXECUTE ON FUNCTION app.graph_document_chunks(uuid, uuid) TO tutoria_api")
     _install_processing_validation(conn)
     _install_processing_operations(conn)
     conn.exec_driver_sql("""CREATE OR REPLACE FUNCTION app.register_worker_embedding_space(
