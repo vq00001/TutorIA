@@ -45,6 +45,14 @@ type ApiAttempt = {
   }[]
 }
 
+type ApiJob = {
+  state: 'queued' | 'running' | 'succeeded' | 'failed'
+  attempts: number
+  maxAttempts: number
+  deadlineAt: string
+  errorCode: string | null
+}
+
 const path = (courseId: string, suffix = '') =>
   `/api/v1/courses/${encodeURIComponent(courseId)}/exams${suffix}`
 
@@ -109,6 +117,7 @@ export async function generatePersonalExam(
     questionCount: number
     formats: string[]
   },
+  onProgress?: (attempts: number, maxAttempts: number, state: 'queued' | 'running') => void,
 ): Promise<{ examId: string; attemptId: string }> {
   const response = await api<{
     data: {
@@ -133,17 +142,21 @@ export async function generatePersonalExam(
     },
   )
 
-  const deadline = Date.now() + 180_000
-  while (Date.now() < deadline) {
-    const job = await api<{ data: { state: 'queued' | 'running' | 'succeeded' | 'failed'; errorCode: string | null } }>(
+  let job = await api<{ data: ApiJob }>(
+    `/api/v1/courses/${encodeURIComponent(courseId)}/jobs/${encodeURIComponent(response.data.jobId)}`,
+    'No se pudo consultar la generación.',
+  )
+  const deadline = Date.parse(job.data.deadlineAt)
+  while (job.data.state !== 'succeeded' && job.data.state !== 'failed' && Date.now() < deadline) {
+    onProgress?.(job.data.attempts, job.data.maxAttempts, job.data.state)
+    await new Promise((resolve) => window.setTimeout(resolve, 1200))
+    job = await api<{ data: ApiJob }>(
       `/api/v1/courses/${encodeURIComponent(courseId)}/jobs/${encodeURIComponent(response.data.jobId)}`,
       'No se pudo consultar la generación.',
     )
-    if (job.data.state === 'failed') throw new Error('No se pudo generar el examen. Inténtalo nuevamente.')
-    if (job.data.state === 'succeeded') break
-    await new Promise((resolve) => window.setTimeout(resolve, 1200))
   }
-  if (Date.now() >= deadline) throw new Error('La generación está tardando más de lo esperado. Vuelve a consultar tus exámenes en un momento.')
+  if (job.data.state === 'failed') throw new Error('No se pudo generar el examen. Inténtalo nuevamente.')
+  if (job.data.state !== 'succeeded') throw new Error('La generación superó el plazo del servidor. Vuelve a consultar tus exámenes en un momento.')
 
   const exams = await api<{ data: ApiExamSummary[] }>(`${path(courseId)}?limit=100`, 'No se pudo cargar el examen generado.')
   const exam = exams.data.find((item) => item.generationId === response.data.generationId)

@@ -4,6 +4,7 @@ import { ArrowLeft, Bookmark, Check, Flag, Send, X } from 'lucide-react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 
 import { useAppData } from '../contexts/AppDataContext'
+import { useToast } from '../contexts/ToastContext'
 import { loadExamDefinition, submitExam } from '../services/examsApi'
 import type { ExamDefinition } from '../types/exams'
 
@@ -22,6 +23,7 @@ export function TakeExamPage() {
   const [searchParams] = useSearchParams()
   const attemptId = searchParams.get('attempt')
   const { status, courses, graphsByCourse } = useAppData()
+  const toast = useToast()
 
   const course = courses.find((item) => item.id === courseId)
 
@@ -31,11 +33,16 @@ export function TakeExamPage() {
   const [activeQuestion, setActiveQuestion] = useState(0)
   const [submitted, setSubmitted] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [loadFailed, setLoadFailed] = useState(false)
 
   useEffect(() => {
     if (!courseId || !examId) return
 
+    let active = true
+    setExam(null)
+    setLoadFailed(false)
     void loadExamDefinition(courseId, examId).then((definition) => {
+      if (!active) return
       setExam(definition)
 
       // Restaura el borrador local hasta que exista persistencia de borradores en el servidor.
@@ -54,8 +61,13 @@ export function TakeExamPage() {
           localStorage.removeItem(`exam-draft:${definition.id}`)
         }
       }
+    }).catch((error: unknown) => {
+      if (!active) return
+      setLoadFailed(true)
+      toast.showError(error instanceof Error ? error.message : 'No se pudo cargar el examen.')
     })
-  }, [courseId, examId])
+    return () => { active = false }
+  }, [courseId, examId, toast])
 
   const questions = exam?.questions ?? []
   const current = questions[activeQuestion]
@@ -75,6 +87,10 @@ export function TakeExamPage() {
   const progress = questions.length
     ? Math.round((answeredCount / questions.length) * 100)
     : 0
+
+  if (loadFailed) {
+    return <div className="load-error">No se pudo cargar el examen. <Link to={`/cursos/${courseId}/examenes`}>Volver a exámenes</Link></div>
+  }
 
   if (status === 'loading' || !exam) {
     return <div className="page-loading">Cargando examen…</div>
@@ -142,6 +158,8 @@ export function TakeExamPage() {
 
       setSubmitted(true)
       localStorage.removeItem(`exam-draft:${exam.id}`)
+    } catch (error) {
+      toast.showError(error instanceof Error ? error.message : 'No se pudo entregar el examen.')
     } finally {
       setSaving(false)
     }

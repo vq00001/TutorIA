@@ -1,0 +1,91 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { AlertCircle, CheckCircle2, LoaderCircle, X } from 'lucide-react'
+
+type ToastKind = 'error' | 'progress' | 'success'
+
+interface ToastItem {
+  id: number
+  kind: ToastKind
+  message: string
+  details?: string
+}
+
+interface ToastContextValue {
+  showError: (message: string) => void
+  showSuccess: (message: string) => void
+  showProgress: (message: string) => number
+  updateProgress: (id: number, message: string, details?: string) => void
+  dismiss: (id: number) => void
+}
+
+const ToastContext = createContext<ToastContextValue | null>(null)
+
+export function ToastProvider({ children }: { children: ReactNode }) {
+  const [toasts, setToasts] = useState<ToastItem[]>([])
+  const nextId = useRef(0)
+  const timers = useRef(new Map<number, number>())
+
+  const dismiss = useCallback((id: number) => {
+    const timer = timers.current.get(id)
+    if (timer) window.clearTimeout(timer)
+    timers.current.delete(id)
+    setToasts((items) => items.filter((item) => item.id !== id))
+  }, [])
+
+  const add = useCallback((kind: ToastKind, message: string) => {
+    const id = ++nextId.current
+    setToasts((items) => [...items, { id, kind, message }])
+    return id
+  }, [])
+
+  const transient = useCallback((kind: 'error' | 'success', message: string) => {
+    const id = add(kind, message)
+    timers.current.set(id, window.setTimeout(() => dismiss(id), 8000))
+  }, [add, dismiss])
+
+  useEffect(() => () => {
+    timers.current.forEach((timer) => window.clearTimeout(timer))
+  }, [])
+
+  const showError = useCallback((message: string) => transient('error', message), [transient])
+  const showSuccess = useCallback((message: string) => transient('success', message), [transient])
+  const showProgress = useCallback((message: string) => add('progress', message), [add])
+  const updateProgress = useCallback((id: number, message: string, details?: string) => setToasts((items) => items.map((item) =>
+      item.id === id ? { ...item, message, details } : item,
+    )), [])
+  const value = useMemo((): ToastContextValue => ({
+    showError,
+    showSuccess,
+    showProgress,
+    updateProgress,
+    dismiss,
+  }), [dismiss, showError, showProgress, showSuccess, updateProgress])
+
+  return (
+    <ToastContext.Provider value={value}>
+      {children}
+      <div className="toast-viewport" aria-label="Avisos" aria-live="polite">
+        {toasts.map((toast) => (
+          <div className={`app-toast app-toast-${toast.kind}`} key={toast.id} role={toast.kind === 'error' ? 'alert' : 'status'}>
+            <span className="app-toast-icon" aria-hidden="true">
+              {toast.kind === 'error' ? <AlertCircle size={18} /> : toast.kind === 'success' ? <CheckCircle2 size={18} /> : <LoaderCircle className="toast-spinner" size={18} />}
+            </span>
+            <span className="app-toast-copy">
+              <strong>{toast.message}</strong>
+              {toast.details && <small>{toast.details}</small>}
+            </span>
+            <button type="button" onClick={() => dismiss(toast.id)} aria-label="Ocultar aviso">
+              <X size={16} />
+            </button>
+          </div>
+        ))}
+      </div>
+    </ToastContext.Provider>
+  )
+}
+
+export function useToast() {
+  const context = useContext(ToastContext)
+  if (!context) throw new Error('useToast debe usarse dentro de ToastProvider.')
+  return context
+}

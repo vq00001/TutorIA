@@ -409,18 +409,28 @@
   align-items: center;
 }
 
-.create-courses-btn:hover{
+/* Reposo */
+.create-courses-btn {
+  display: grid;
   flex: none;
   place-items: center;
-  margin-left: auto;
-  background: color-mix(in srgb, var(--mauve) 12%, var(--surface));        /* empuja el botón a la derecha */
+  width: 25px;
+  height: 25px;
   padding: 0;
   border: none;
   border-radius: 100%;
-  background: --var(--surface);
-  color: inherit;              /* gris en reposo, mauve si la fila está activa */
+  background: none;
+  color: var(--text-muted);
   cursor: pointer;
 }
+
+/* Hover / foco */
+.create-courses-btn:hover,
+.create-courses-btn:focus-visible {
+  background: color-mix(in srgb, var(--mauve) 20%, var(--surface));
+  color: var(--text-strong);
+}
+
 /* Course indicators */
 
 .course-dot {

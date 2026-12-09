@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { AppDataProvider } from './contexts/AppDataContext'
+import { ToastProvider } from './contexts/ToastContext'
 import { AppShell } from './components/layout/AppShell'
 import { LoginPage } from './pages/LoginPage'
 import { getAccessToken, listenForAuthExpiration } from './services/authApi'
@@ -18,7 +19,7 @@ const TakeExamPage = lazy(() => import('./pages/TakeExamPage').then((m) => ({ de
 const SettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })))
 
 export default function App() {
-  return <AuthGate><AppDataProvider><AppShell><Suspense fallback={<div className="page-loading">Cargando módulo…</div>}><Routes>
+  return <ToastProvider><AuthGate><AppDataProvider><AppShell><Suspense fallback={<div className="page-loading">Cargando módulo…</div>}><Routes>
     <Route path="/" element={<HomePage />} />
     <Route path="/configuracion" element={<SettingsPage />} />
     <Route path="/cursos/:courseId" element={<CoursePage />} />
@@ -30,7 +31,7 @@ export default function App() {
     <Route path="/cursos/:courseId/roadmap/" element={<RoadmapPage />} />
     <Route path="/cursos/:courseId/materiales" element={<MaterialsPage />} />
     <Route path="*" element={<Navigate to="/" replace />} />
-  </Routes></Suspense></AppShell></AppDataProvider></AuthGate>
+  </Routes></Suspense></AppShell></AppDataProvider></AuthGate></ToastProvider>
 }
 
 function AuthGate({ children }: { children: ReactNode }) {

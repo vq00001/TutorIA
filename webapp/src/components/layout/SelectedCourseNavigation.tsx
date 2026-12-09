@@ -107,6 +107,7 @@ export function SelectedCourseNavigation({ course, onNavigate }: Props) {
         <NavLink
           to={`/cursos/${course.id}/roadmap`}
           onClick={onNavigate}
+          className="chat-link"
         >
           <Map size={15} />
           Sesiones de estudio
@@ -142,10 +143,25 @@ export function SelectedCourseNavigation({ course, onNavigate }: Props) {
         </div>
       )}
 
-      <div className="sidebar-expandable-row">
+      <div
+        className="sidebar-expandable-row"
+        onClick={(event) => {
+          if (event.target !== event.currentTarget) return
+          setChatsExpanded(true)
+          navigate(recentChats[0]
+            ? `/cursos/${course.id}/chat?conversation=${encodeURIComponent(recentChats[0].id)}`
+            : `/cursos/${course.id}/chat`)
+          onNavigate()
+        }}
+      >
         <NavLink
-          to={`/cursos/${course.id}/chat`}
-          onClick={onNavigate}
+          to={recentChats[0]
+            ? `/cursos/${course.id}/chat?conversation=${encodeURIComponent(recentChats[0].id)}`
+            : `/cursos/${course.id}/chat`}
+          onClick={() => {
+            setChatsExpanded(true)
+            onNavigate()
+          }}
           className="chat-link"
         >
           <MessageCircle size={15} />
