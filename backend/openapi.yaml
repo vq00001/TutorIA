@@ -603,6 +603,33 @@ paths:
               schema:
                 $ref: '#/components/schemas/ExamResponse'
 
+  /courses/{courseId}/lessons:
+    parameters:
+      - $ref: '#/components/parameters/CourseId'
+    post:
+      tags: [Learning]
+      summary: Recupera o solicita una lección privada para un nodo
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LessonRequest' }
+      responses:
+        '200':
+          description: Lección previamente generada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MaterialResponse' }
+        '202':
+          description: Generación aceptada o ya pendiente
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AcceptedLessonResponse' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
   /courses/{courseId}/jobs/{jobId}:
     parameters:
       - $ref: '#/components/parameters/CourseId'
@@ -833,6 +860,24 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/GeneratedMaterialListResponse'
+
+  /courses/{courseId}/materials/{materialId}:
+    parameters:
+      - $ref: '#/components/parameters/CourseId'
+      - name: materialId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [Learning]
+      summary: Obtiene un material generado del curso
+      responses:
+        '200':
+          description: Material y contenido persistido
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MaterialResponse' }
+        '404': { $ref: '#/components/responses/NotFound' }
 
   /courses/{courseId}/notifications:
     parameters:
@@ -1379,7 +1424,7 @@ components:
           required: [id, kind, targetId, state, attempts, maxAttempts, runAfter, deadlineAt, errorCode, createdAt]
           properties:
             id: { type: string, format: uuid }
-            kind: { type: string, enum: [ingest_document, generate_chat, generate_exam] }
+            kind: { type: string, enum: [ingest_document, generate_chat, generate_exam, generate_lesson] }
             targetId: { type: string, format: uuid }
             state: { type: string, enum: [queued, running, succeeded, failed] }
             attempts: { type: integer }
@@ -1388,6 +1433,44 @@ components:
             deadlineAt: { type: string, format: date-time }
             errorCode: { type: string, nullable: true }
             createdAt: { type: string, format: date-time }
+    LessonRequest:
+      type: object
+      required: [nodeId, origin]
+      properties:
+        nodeId: { type: string, format: uuid }
+        origin: { type: string, enum: [course, personal] }
+    AcceptedLessonResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [generationId, jobId]
+          properties:
+            generationId: { type: string, format: uuid }
+            jobId: { type: string, format: uuid }
+    MaterialResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [id, courseId, generationId, title, type, status, schemaVersion, createdAt, content]
+          properties:
+            id: { type: string, format: uuid }
+            courseId: { type: string, format: uuid }
+            generationId: { type: string, format: uuid }
+            title: { type: string }
+            type: { type: string, enum: [summary, flashcards, explanation] }
+            status: { type: string, enum: [active, invalidated, redacted] }
+            schemaVersion: { type: integer }
+            createdAt: { type: string, format: date-time }
+            content:
+              type: object
+              required: [content_markdown, source_mode]
+              properties:
+                content_markdown: { type: string, minLength: 1 }
+                source_mode: { type: string, enum: [course_context, general_knowledge] }
     SubmitAttemptRequest:
       type: object
       required: [answers]
@@ -1474,9 +1557,31 @@ components:
         createdAt: { type: string, format: date-time }
     GeneratedMaterialListResponse:
       type: object
-      required: [data]
+      required: [data, nextCursor]
       properties:
-        data: { type: array, items: { $ref: '#/components/schemas/GenerateMaterial' } }
+        data: { type: array, items: { $ref: '#/components/schemas/MaterialSummary' } }
+        nextCursor:
+          oneOf:
+            - $ref: '#/components/schemas/MaterialCursor'
+            - type: 'null'
+    MaterialSummary:
+      type: object
+      required: [id, courseId, generationId, title, type, status, schemaVersion, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        courseId: { type: string, format: uuid }
+        generationId: { type: string, format: uuid }
+        title: { type: string }
+        type: { type: string, enum: [summary, flashcards, explanation] }
+        status: { type: string, enum: [active, invalidated, redacted] }
+        schemaVersion: { type: integer }
+        createdAt: { type: string, format: date-time }
+    MaterialCursor:
+      type: object
+      required: [beforeCreatedAt, beforeId]
+      properties:
+        beforeCreatedAt: { type: string, format: date-time }
+        beforeId: { type: string, format: uuid }
     CourseProgress:
       type: object
       required: [courseId, progress, masteredConcepts]

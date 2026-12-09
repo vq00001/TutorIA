@@ -407,6 +407,27 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
+  color: var(--text-muted);
+  font-size: 11px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.courses-label > a {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 25px;
+  height: 25px;
+  border-radius: 50%;
+  color: var(--text-muted);
+  transition: background-color .15s, color .15s;
+}
+
+.courses-label > a:hover,
+.courses-label > a:focus-visible {
+  background: color-mix(in srgb, var(--mauve) 12%, var(--surface));
+  color: var(--mauve);
 }
 
 /* Reposo */

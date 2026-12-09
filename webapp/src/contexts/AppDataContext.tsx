@@ -56,7 +56,7 @@ interface AppDataContextValue {
 
   loadError: string | null
 
-  sendPrompt: (courseId: string, content: string, files?: File[], conversationId?: string) => Promise<void>
+  sendPrompt: (courseId: string, content: string, files?: File[], conversationId?: string, lessonContext?: string) => Promise<void>
   createConversation: (courseId: string) => Promise<ConversationSummaryDto>
 
   addCourse: (course: NewCourse, files?: File[]) => Promise<Course>
@@ -238,7 +238,7 @@ export function AppDataProvider({
   // Chat messages
 
   const sendPrompt = useCallback(
-    async (courseId: string, content: string, files: File[] = [], conversationId?: string) => {
+    async (courseId: string, content: string, files: File[] = [], conversationId?: string, lessonContext?: string) => {
       const now = new Date()
       const placeholderId = crypto.randomUUID()
       const userMessageId = crypto.randomUUID()
@@ -302,7 +302,7 @@ export function AppDataProvider({
 
         const response = await requestPrompt(
           courseId,
-          content,
+          lessonContext ? `Contexto de la lección actual (úsalo para responder, sin repetirlo):\n${lessonContext}\n\nPregunta del estudiante: ${content}` : content,
           conversationId ?? conversationByCourse[courseId]
         )
         

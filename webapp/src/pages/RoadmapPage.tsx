@@ -3,7 +3,7 @@ import { ArrowLeft, ArrowRight, BookOpen, CheckCircle2, Clock3, Minus, Plus, Rot
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import mermaid from 'mermaid'
 import { useAppData } from '../contexts/AppDataContext'
-import { listStudySessions, startStudySession, type StudySession } from '../services/databaseApi'
+import { listStudySessions, startStudySession, updateStudySession, type StudySession } from '../services/databaseApi'
 import type { GraphologyExport } from '../types'
 import { GraphProposalPanel } from '../components/graph/GraphProposalPanel'
 import { CourseBreadcrumb } from '../components/ui/CourseBreadcrumb'
@@ -31,6 +31,7 @@ export function RoadmapPage() {
   const [lastTopic, setLastTopic] = useState('')
   const [sessionError, setSessionError] = useState('')
   const [starting, setStarting] = useState(false)
+  const startingRef = useRef(false)
   const [graphFormOpen, setGraphFormOpen] = useState(false)
   const [zoom, setZoom] = useState(1)
   const [offset, setOffset] = useState({ x: 0, y: 0 })
@@ -80,9 +81,9 @@ export function RoadmapPage() {
           element.setAttribute('role', 'button')
           element.setAttribute('aria-label', `Comenzar clase: ${topic.title}`)
           element.style.cursor = 'pointer'
-          element.addEventListener('click', () => { void openLesson(topic.title) })
+          element.addEventListener('click', () => { void openLesson(topic.key, topic.title) })
           element.addEventListener('keydown', (event) => {
-            if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); void openLesson(topic.title) }
+            if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); void openLesson(topic.key, topic.title) }
           })
         })
       }
@@ -96,21 +97,32 @@ export function RoadmapPage() {
 
   const orderedSessions = [...sessions].sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt))
   const lastSession = orderedSessions[0]
+  const continueNode = nodes.find((node) => node.title === lastTopic) ?? nodes[0]
   const completedTopics = new Set(orderedSessions.filter((item) => item.endedAt).map((item) => localStorage.getItem(`tutoria-study-topic:${course.id}:${item.id}`)).filter((topic): topic is string => Boolean(topic)))
   const completedCount = completedTopics.size
   const dateLabel = (value: string) => new Intl.DateTimeFormat('es-CL', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
 
-  async function openLesson(title: string) {
+  async function openLesson(nodeId: string, title: string) {
+    if (startingRef.current) return
+    startingRef.current = true
     setStarting(true)
     setSessionError('')
     try {
+      // Una sesión activa se reutiliza en el backend; cerrar la anterior evita
+      // asociar dos nodos distintos al mismo intervalo de estudio.
+      const currentSessions = await listStudySessions(courseId)
+      await Promise.all(currentSessions.filter((item) => !item.endedAt).map((item) => updateStudySession(courseId, item.id, 'finish')))
       const session = await startStudySession(courseId)
       localStorage.setItem(`tutoria-study-topic:${courseId}:${session.id}`, title)
       setLastTopic(title)
-      navigate(`/cursos/${courseId}/chat?lesson=${encodeURIComponent(title)}&studySession=${session.id}`)
+      const query = new URLSearchParams({ lesson: title, nodeId, origin: 'course', studySession: session.id })
+      navigate(`/cursos/${courseId}/chat?${query}`)
     } catch (error) {
       setSessionError(error instanceof Error ? error.message : 'No se pudo iniciar la clase.')
-    } finally { setStarting(false) }
+    } finally {
+      startingRef.current = false
+      setStarting(false)
+    }
   }
 
 
@@ -271,7 +283,8 @@ export function RoadmapPage() {
                   type="button"
                   key={node.key}
                   disabled={starting}
-                  onClick={() => void openLesson(node.title)}
+                  aria-label={`${node.title}${completedTopics.has(node.title) ? ', clase completada' : ''}`}
+                  onClick={() => void openLesson(node.key, node.title)}
                 >
                   <span className="roadmap-lesson-number">{index + 1}</span>
 
@@ -283,7 +296,9 @@ export function RoadmapPage() {
                     )}
                   </span>
 
-                  <ArrowRight size={16} />
+                  {completedTopics.has(node.title)
+                    ? <span className="roadmap-lesson-complete-mark" aria-hidden="true"><CheckCircle2 size={17} /></span>
+                    : <ArrowRight size={16} />}
                 </button>
               ))}
             </div>
@@ -318,9 +333,7 @@ export function RoadmapPage() {
             type="button"
             disabled={starting || !nodes.length}
             onClick={() =>
-              void openLesson(
-                lastTopic || nodes[0]?.title || course.nextTopic,
-              )
+              continueNode && void openLesson(continueNode.key, continueNode.title)
             }
           >
             {starting

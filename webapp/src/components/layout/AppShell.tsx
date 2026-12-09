@@ -1,5 +1,6 @@
 import { useCallback, useState, type ReactNode } from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
+import { PanelLeftClose, PanelLeftOpen } from 'lucide-react'
 
 import { useTheme } from '../../contexts/ThemeContext'
 import { useAppData } from '../../contexts/AppDataContext'
@@ -31,6 +32,7 @@ function getInitials(name: string) {
 
 export function AppShell({ children }: { children: ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [coursePanel, setCoursePanel] = useState<CoursePanelSelection | null>(null)
   const [openUserMenu, setOpenUserMenu] = useState<UserMenuPlacement | null>(null)
 
@@ -76,7 +78,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="app-shell">
-      <aside className={`sidebar ${mobileOpen ? 'sidebar-open' : ''}`}>
+      <aside id="primary-sidebar" className={`sidebar ${mobileOpen ? 'sidebar-open' : ''} ${sidebarCollapsed ? 'sidebar-desktop-hidden' : ''}`}>
         <Link to="/" className="brand" onClick={closeSidebar}>
           <span className="brand-mark">
             t<span>·</span>
@@ -150,8 +152,18 @@ export function AppShell({ children }: { children: ReactNode }) {
         />
       )}
 
-      <main className="main-area">
+      <main className={`main-area ${sidebarCollapsed ? 'main-area-sidebar-hidden' : ''}`}>
         <header className="topbar">
+          <button
+            className="sidebar-toggle"
+            aria-label={sidebarCollapsed ? 'Mostrar panel lateral' : 'Ocultar panel lateral'}
+            aria-expanded={!sidebarCollapsed}
+            aria-controls="primary-sidebar"
+            title={sidebarCollapsed ? 'Mostrar panel lateral' : 'Ocultar panel lateral'}
+            onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}
+          >
+            {sidebarCollapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
+          </button>
           <button
             className="mobile-menu"
             aria-label="Abrir menú"

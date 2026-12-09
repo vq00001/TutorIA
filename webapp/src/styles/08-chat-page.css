@@ -51,11 +51,54 @@
   font: 700 18px Manrope, sans-serif;
 }
 
+.chat-course-title-guided {
+  gap: 14px;
+  padding: 14px 18px;
+  border: 1px solid color-mix(in srgb, var(--mauve) 17%, var(--border));
+  border-bottom: 1px solid color-mix(in srgb, var(--mauve) 17%, var(--border));
+  border-radius: 14px;
+  background: linear-gradient(120deg, color-mix(in srgb, var(--mauve) 9%, var(--surface)), var(--surface) 72%);
+}
+
+.guided-lesson-heading {
+  display: grid;
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 4px;
+}
+
+.guided-lesson-heading .eyebrow { font-size: 8px; }
+.chat-course-title .guided-lesson-heading h1 { font-size: 22px; line-height: 1.25; overflow-wrap: anywhere; }
+.chat-course-title .guided-lesson-heading p { margin: 0; color: var(--text-muted); font-size: 10px; }
+.guided-lesson-action { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 34px; white-space: nowrap; }
+
 .chat-course-title p {
   margin: 4px 0 0;
 
   color: var(--text-muted);
   font-size: 10px;
+}
+
+.chat-context-toggle {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  margin-left: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background-color .15s, color .15s, border-color .15s;
+}
+
+.chat-context-toggle:hover,
+.chat-context-toggle:focus-visible {
+  border-color: color-mix(in srgb, var(--mauve) 35%, var(--border));
+  background: color-mix(in srgb, var(--mauve) 8%, var(--surface));
+  color: var(--mauve);
 }
 
 /* Chat layout */
@@ -66,6 +109,10 @@
   gap: 15px;
 
   padding-top: 15px;
+}
+
+.chat-layout.chat-layout-context-hidden {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 /* Main chat panel */
@@ -96,6 +143,8 @@
   color: var(--text-muted);
   font-size: 10px;
 }
+
+.chat-session-bar > span:last-child { min-width: 0; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .live-dot {
   width: 7px;

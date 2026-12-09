@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { BookOpen, ChevronRight, FileText, GraduationCap, Map, MessageCircle, Network, Plus } from 'lucide-react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useAppData } from '../../contexts/AppDataContext'
-import { CHAT_HISTORY_LIMIT, startStudySession } from '../../services/databaseApi'
+import { CHAT_HISTORY_LIMIT, listStudySessions, startStudySession, updateStudySession } from '../../services/databaseApi'
 import { getStudyConversationIds } from '../../services/studyConversations'
 import { ExamIcon } from '../../styles/icons'
 import type { Course } from '../../types'
@@ -50,12 +50,17 @@ export function SelectedCourseNavigation({ course, onNavigate }: Props) {
     }
   }
 
-  async function startStudyClass(title: string) {
+  async function startStudyClass(nodeId: string, title: string) {
     setChatCreateError('')
     try {
+      const sessions = await listStudySessions(course.id)
+      const activeSessions = sessions.filter((session) => !session.endedAt)
+      const finishedSessions = await Promise.all(activeSessions.map((session) => updateStudySession(course.id, session.id, 'finish')))
+      if (finishedSessions.some((session) => !session.endedAt)) throw new Error('No se pudo cerrar la sesión anterior.')
       const session = await startStudySession(course.id)
       localStorage.setItem(`tutoria-study-topic:${course.id}:${session.id}`, title)
-      navigate(`/cursos/${course.id}/chat?lesson=${encodeURIComponent(title)}&studySession=${session.id}`)
+      const params = new URLSearchParams({ lesson: title, nodeId, origin: 'course', studySession: session.id })
+      navigate(`/cursos/${course.id}/chat?${params.toString()}`)
       onNavigate()
     } catch (error) {
       setChatCreateError(error instanceof Error ? error.message : 'No se pudo iniciar la clase.')
@@ -130,7 +135,7 @@ export function SelectedCourseNavigation({ course, onNavigate }: Props) {
               className="session-tree-class"
               key={lesson.key}
               type="button"
-              onClick={() => void startStudyClass(lesson.title)}
+              onClick={() => void startStudyClass(lesson.key, lesson.title)}
             >
               <span>{String(lesson.number).padStart(2, '0')}</span>
               {lesson.title}
