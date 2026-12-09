@@ -3,6 +3,7 @@
    ============================================================ */
 
 .chat-context-panel {
+  position: relative;
   align-self: start;
 
   padding: 15px;
@@ -18,6 +19,22 @@
   align-items: start;
   justify-content: space-between;
   gap: 8px;
+}
+
+.chat-context-panel .context-heading-actions {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+}
+
+.chat-context-panel .context-heading-actions > a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  min-height: 24px;
+  color: var(--mauve);
 }
 
 .context-heading h2,

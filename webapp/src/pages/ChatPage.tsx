@@ -1,11 +1,11 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { ArrowRight, ChevronDown, PanelRightClose, PanelRightOpen } from 'lucide-react'
+import { ArrowRight, ChevronDown, ChevronLeft, ChevronRight, LoaderCircle } from 'lucide-react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 
 import { ChatComposer } from '../components/chat/ChatComposer'
 import { MessageRenderer } from '../components/chat/MessageRenderer'
 import { useAppData } from '../contexts/AppDataContext'
-import { startStudySession, updateStudySession } from '../services/databaseApi'
+import { getStudySession, startStudySession, updateStudySession } from '../services/databaseApi'
 import { getStudyConversation, rememberStudyConversation } from '../services/studyConversations'
 import { chooseIcon } from '../styles/icons'
 import { CourseBreadcrumb } from '../components/ui/CourseBreadcrumb'
@@ -19,6 +19,15 @@ const KnowledgeGraph = lazy(() =>
   })),
 )
 
+interface PreparedStudyLesson {
+  conversationId: string
+  markdown: string
+}
+
+const lessonPreparations = new Map<string, Promise<PreparedStudyLesson>>()
+const preparedLessons = new Map<string, PreparedStudyLesson>()
+const lessonProgressToasts = new Map<string, number>()
+
 
 export function ChatPage() {
   const { courseId } = useParams()
@@ -31,6 +40,8 @@ export function ChatPage() {
   const nodeId = searchParams.get('nodeId')
   const lessonOrigin = searchParams.get('origin') === 'personal' ? 'personal' : 'course'
   const [sessionFinished, setSessionFinished] = useState(false)
+  const [sessionStateLoading, setSessionStateLoading] = useState(false)
+  const [finishingSession, setFinishingSession] = useState(false)
   const [startingNextSession, setStartingNextSession] = useState(false)
   const [showChatContext, setShowChatContext] = useState(true)
   const [graphExpanded, setGraphExpanded] = useState(true)
@@ -50,12 +61,12 @@ export function ChatPage() {
     : []
   const lessonMessage: ChatMessage | null = lessonMarkdown && lesson
     ? {
-        id: `lesson-${studySessionId ?? nodeId}`,
-        conversationId: selectedConversation ?? undefined,
-        role: 'assistant' as const,
-        createdAt: new Date(),
-        parts: [{ type: 'markdown' as const, content: lessonMarkdown }],
-      }
+      id: `lesson-${studySessionId ?? nodeId}`,
+      conversationId: selectedConversation ?? undefined,
+      role: 'assistant' as const,
+      createdAt: new Date(),
+      parts: [{ type: 'markdown' as const, content: lessonMarkdown }],
+    }
     : null
   const chatMessages = lessonMessage ? [lessonMessage, ...messages] : messages
 
@@ -94,7 +105,26 @@ export function ChatPage() {
     setSessionFinished(false)
     setLessonMarkdown('')
     setSessionNotice('')
-  }, [studySessionId])
+    if (!courseId || !studySessionId) {
+      setSessionStateLoading(false)
+      return
+    }
+
+    let active = true
+    setSessionStateLoading(true)
+    void getStudySession(courseId, studySessionId)
+      .then((session) => {
+        if (active) setSessionFinished(Boolean(session.endedAt))
+      })
+      .catch((error: unknown) => {
+        if (active) setSessionNotice(error instanceof Error ? error.message : 'No se pudo consultar la sesión.')
+      })
+      .finally(() => {
+        if (active) setSessionStateLoading(false)
+      })
+
+    return () => { active = false }
+  }, [courseId, studySessionId])
 
   // Automatically scroll to the latest message.
   useEffect(() => {
@@ -107,10 +137,29 @@ export function ChatPage() {
   useEffect(() => {
     if (data.status !== 'ready' || !lesson || !nodeId || !studySessionId || !courseId || initializedLesson.current === studySessionId) return
     initializedLesson.current = studySessionId
+
+    const preparationKey = `${courseId}:${studySessionId}:${nodeId}:${lessonOrigin}`
+    const cachedLesson = preparedLessons.get(preparationKey)
+    if (cachedLesson) {
+      setLessonMarkdown(cachedLesson.markdown)
+      if (searchParams.get('conversation') !== cachedLesson.conversationId) {
+        const params = new URLSearchParams(searchParams)
+        params.set('conversation', cachedLesson.conversationId)
+        navigate({ search: params.toString() }, { replace: true })
+      }
+      return
+    }
+
     setLessonLoading(true)
-    const progressId = toast.showProgress('Preparando la lección…')
-    void (async () => {
-      try {
+    let progressId = lessonProgressToasts.get(preparationKey)
+    if (progressId === undefined) {
+      progressId = toast.showProgress('Preparando la lección…')
+      lessonProgressToasts.set(preparationKey, progressId)
+    }
+
+    let preparation = lessonPreparations.get(preparationKey)
+    if (!preparation) {
+      preparation = (async () => {
         let conversationId = getStudyConversation(courseId, studySessionId)
         if (!conversationId) {
           const conversation = await data.createConversation(courseId)
@@ -118,16 +167,36 @@ export function ChatPage() {
           rememberStudyConversation(courseId, studySessionId, conversationId)
         }
 
-        const params = new URLSearchParams(searchParams)
-        params.set('conversation', conversationId)
-        navigate({ search: params.toString() }, { replace: true })
         const material = await requestLesson(courseId, nodeId, lessonOrigin as NodeOrigin)
-        setLessonMarkdown(material.content.content_markdown)
+        return { conversationId, markdown: material.content.content_markdown }
+      })()
+      lessonPreparations.set(preparationKey, preparation)
+      void preparation.then((result) => {
+        preparedLessons.set(preparationKey, result)
+      }).catch(() => {
+        if (lessonPreparations.get(preparationKey) === preparation) {
+          lessonPreparations.delete(preparationKey)
+        }
+      })
+    }
+
+    void (async () => {
+      try {
+        const prepared = await preparation
+        const params = new URLSearchParams(searchParams)
+        params.set('conversation', prepared.conversationId)
+        if (params.get('conversation') !== searchParams.get('conversation')) {
+          navigate({ search: params.toString() }, { replace: true })
+        }
+        setLessonMarkdown(prepared.markdown)
       } catch (error) {
         initializedLesson.current = null
         setSessionNotice(error instanceof Error ? error.message : 'No se pudo iniciar la conversación de estudio.')
       } finally {
-        toast.dismiss(progressId)
+        if (lessonProgressToasts.get(preparationKey) === progressId) {
+          toast.dismiss(progressId)
+          lessonProgressToasts.delete(preparationKey)
+        }
         setLessonLoading(false)
       }
     })()
@@ -142,13 +211,15 @@ export function ChatPage() {
   }, [courseId, sessionFinished, studySessionId])
 
   async function finishLesson() {
-    if (!studySessionId || !courseId) return
+    if (!studySessionId || !courseId || finishingSession) return
+    setFinishingSession(true)
     try {
       const finishedSession = await updateStudySession(courseId, studySessionId, 'finish')
       if (!finishedSession.endedAt) throw new Error('El servidor no confirmó el cierre de la sesión.')
       setSessionFinished(true)
       setSessionNotice('')
     } catch (error) { setSessionNotice(error instanceof Error ? error.message : 'No se pudo finalizar la clase.') }
+    finally { setFinishingSession(false) }
   }
 
   async function openNextLesson() {
@@ -208,11 +279,18 @@ export function ChatPage() {
           </span>
 
           {lesson ? (
-            <div className="guided-lesson-heading">
-              <span className="eyebrow">CLASE GUIADA</span>
-              <h1>{lesson}</h1>
-              <p>{course.name}</p>
-            </div>
+            <>
+              <div className="guided-lesson-heading">
+                <span className="guided-course-name">{course.name}</span>
+                <h1>{lesson}</h1>
+              </div>
+              {studySessionId ? (
+                <div className="chat-session-bar guided-session-label">
+                  <span className="live-dot" />
+                  <span>Sesión de estudio</span>
+                </div>
+              ) : null}
+            </>
           ) : (
             <>
               <div><h1>{course.name}</h1></div>
@@ -227,24 +305,15 @@ export function ChatPage() {
             <button
               type="button"
               className="secondary-button guided-lesson-action"
-              disabled={lessonLoading || startingNextSession}
+              disabled={lessonLoading || sessionStateLoading || finishingSession || startingNextSession}
               onClick={() => void (sessionFinished ? openNextLesson() : finishLesson())}
             >
               {sessionFinished && nextLesson ? <ArrowRight size={15} /> : null}
-              {startingNextSession ? 'Abriendo…' : sessionFinished ? (nextLesson ? 'Ir a siguiente sesión' : 'Volver al plan de estudio') : 'Finalizar sesión'}
+              {sessionStateLoading ? 'Verificando sesión…' : finishingSession ? 'Finalizando…' : startingNextSession ? 'Abriendo…' : sessionFinished ? (nextLesson ? 'Ir a siguiente sesión' : 'Volver al plan de estudio') : 'Finalizar sesión'}
             </button>
           )}
 
-          <button
-            type="button"
-            className="chat-context-toggle"
-            aria-label={showChatContext ? 'Ocultar grafo y materiales' : 'Mostrar grafo y materiales'}
-            title={showChatContext ? 'Ocultar grafo y materiales' : 'Mostrar grafo y materiales'}
-            aria-expanded={showChatContext}
-            onClick={() => setShowChatContext((visible) => !visible)}
-          >
-            {showChatContext ? <PanelRightClose size={16} /> : <PanelRightOpen size={16} />}
-          </button>
+
 
         </div>
       </div>
@@ -294,6 +363,18 @@ export function ChatPage() {
               )
             })}
 
+            {lessonLoading && (
+              <article className="assistant-message lesson-preparing-message" role="status">
+                <span className="assistant-avatar">✳</span>
+                <div className="assistant-body">
+                  <div className="message-author">TutorIA</div>
+                  <div className="lesson-preparing-copy">
+                    Preparando lección <LoaderCircle className="lesson-preparing-spinner" size={15} />
+                  </div>
+                </div>
+              </article>
+            )}
+
             {chatMessages.length === 0 && (
               <p className="context-empty">
                 Escribe una pregunta para comenzar.
@@ -320,7 +401,19 @@ export function ChatPage() {
               <ChevronDown size={14} />
               <h2>Ruta de Aprendizaje</h2>
             </button>
-            <Link to={`/cursos/${course.id}/roadmap`} aria-label="Abrir plan de estudio">↗</Link>
+            <div className="context-heading-actions">
+              <Link to={`/cursos/${course.id}/roadmap`} aria-label="Abrir plan de estudio">↗</Link>
+              <button
+                type="button"
+                className="chat-context-tab chat-context-tab-open"
+                aria-label="Ocultar panel derecho"
+                title="Ocultar panel derecho"
+                aria-expanded="true"
+                onClick={() => setShowChatContext(false)}
+              >
+                <ChevronRight size={15} />
+              </button>
+            </div>
           </div>
 
           {graphExpanded && (graph.nodes.length > 0 ? (
@@ -388,6 +481,18 @@ export function ChatPage() {
             ＋ Añadir material
           </Link>}
         </aside>}
+        {!showChatContext && (
+          <button
+            type="button"
+            className="chat-context-tab chat-context-tab-closed"
+            aria-label="Mostrar panel derecho"
+            title="Mostrar panel derecho"
+            aria-expanded="false"
+            onClick={() => setShowChatContext(true)}
+          >
+            <ChevronLeft size={17} />
+          </button>
+        )}
       </div>
     </div>
   )

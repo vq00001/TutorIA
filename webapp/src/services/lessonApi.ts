@@ -14,8 +14,22 @@ interface AcceptedLessonResponse { data: { generationId: string; jobId: string }
 interface LessonJobResponse { data: { state: 'queued' | 'running' | 'succeeded' | 'failed'; errorCode: string | null } }
 
 const DEADLINE = 15 * 60_000
+const inFlightLessons = new Map<string, Promise<LessonMaterial>>()
 
-export async function requestLesson(courseId: string, nodeId: string, origin: NodeOrigin): Promise<LessonMaterial> {
+export function requestLesson(courseId: string, nodeId: string, origin: NodeOrigin): Promise<LessonMaterial> {
+  const key = `${courseId}:${nodeId}:${origin}`
+  const existing = inFlightLessons.get(key)
+  if (existing) return existing
+
+  const request = requestLessonOnce(courseId, nodeId, origin)
+  inFlightLessons.set(key, request)
+  void request.finally(() => {
+    if (inFlightLessons.get(key) === request) inFlightLessons.delete(key)
+  }).catch(() => undefined)
+  return request
+}
+
+async function requestLessonOnce(courseId: string, nodeId: string, origin: NodeOrigin): Promise<LessonMaterial> {
   const path = `/api/v1/courses/${encodeURIComponent(courseId)}/lessons`
   const response = await authorizedFetch(path, {
     method: 'POST',

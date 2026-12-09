@@ -474,10 +474,9 @@ export function RoadmapPage() {
             <GraphProposalPanel
               courseId={course.id}
               materials={materialsByCourse[course.id] ?? []}
-              onApplied={() => {
-                void refreshGraph(course.id).then(() =>
-                  setGraphFormOpen(false),
-                )
+              onApplied={async () => {
+                await refreshGraph(course.id)
+                setGraphFormOpen(false)
               }}
             />
           </section>

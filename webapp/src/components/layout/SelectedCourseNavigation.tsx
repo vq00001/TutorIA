@@ -54,8 +54,20 @@ export function SelectedCourseNavigation({ course, onNavigate }: Props) {
     setChatCreateError('')
     try {
       const sessions = await listStudySessions(course.id)
+      const existingSession = sessions.find((session) =>
+        !session.endedAt && localStorage.getItem(`tutoria-study-topic:${course.id}:${session.id}`) === title,
+      )
+      if (existingSession) {
+        const params = new URLSearchParams({ lesson: title, nodeId, origin: 'course', studySession: existingSession.id })
+        navigate(`/cursos/${course.id}/chat?${params.toString()}`)
+        onNavigate()
+        return
+      }
+
       const activeSessions = sessions.filter((session) => !session.endedAt)
-      const finishedSessions = await Promise.all(activeSessions.map((session) => updateStudySession(course.id, session.id, 'finish')))
+      const finishedSessions = await Promise.all(
+        activeSessions.map((session) => updateStudySession(course.id, session.id, 'finish')),
+      )
       if (finishedSessions.some((session) => !session.endedAt)) throw new Error('No se pudo cerrar la sesión anterior.')
       const session = await startStudySession(course.id)
       localStorage.setItem(`tutoria-study-topic:${course.id}:${session.id}`, title)

@@ -243,8 +243,12 @@
 .graph-source-option span { display: grid; min-width: 0; }
 .graph-source-option strong { overflow: hidden; color: var(--text-strong); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .graph-source-option small, .graph-no-sources { color: var(--text-faint); font-size: 10px; }
-.graph-upload-label { width: 100%; color: var(--text-strong); font-size: 11px; font-weight: 600; }
-.graph-upload-label input { width: 100%; padding: 10px; border: 1px dashed var(--border-strong); border-radius: 9px; background: var(--surface-soft); color: var(--text-muted); }
+.graph-upload-control { display:grid; width:100%; gap:7px; }
+.graph-upload-title { color:var(--text-strong); font-size:11px; font-weight:600; }
+.graph-upload-picker { display:flex; align-items:center; gap:10px; min-width:0; padding:8px; border:1px dashed var(--border-strong); border-radius:9px; background:var(--surface-soft); }
+.graph-upload-button { flex:none; min-height:32px; padding:7px 10px; cursor:pointer; }
+.graph-upload-filename { min-width:0; overflow:hidden; color:var(--text-muted); font-size:10px; text-overflow:ellipsis; white-space:nowrap; }
+.graph-upload-input { display:none; }
 
 .graph-proposal ol {
   max-height: 300px;

@@ -59,6 +59,14 @@ export async function startStudySession(courseId: string): Promise<StudySession>
   return response.data
 }
 
+export async function getStudySession(courseId: string, sessionId: string): Promise<StudySession> {
+  const response = await request<JsonApiResponse<StudySession>>(
+    `/courses/${encodeURIComponent(courseId)}/study-sessions/${encodeURIComponent(sessionId)}`,
+    'No se pudo consultar la sesión de estudio.',
+  )
+  return response.data
+}
+
 export async function updateStudySession(courseId: string, sessionId: string, action: 'heartbeat' | 'finish'): Promise<StudySession> {
   const response = await request<JsonApiResponse<StudySession>>(
     `/courses/${encodeURIComponent(courseId)}/study-sessions/${encodeURIComponent(sessionId)}/${action}`,
