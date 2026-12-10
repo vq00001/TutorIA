@@ -19,7 +19,14 @@ def chat_completion(
     max_tokens: int = 500,
     timeout: int = 180,
     response_format: dict[str, str] | None = None,
+    truncated_notice: str | None = None,
 ) -> str:
+    """Pide una respuesta al gateway.
+
+    Una respuesta cortada por max_tokens lanza ValueError, salvo que se pase
+    truncated_notice: entonces se devuelve el texto con ese aviso al final, para que
+    el corte quede señalado sin perder la respuesta.
+    """
     headers = {"Content-Type": "application/json"}
     if config.gateway_api_key:
         headers["Authorization"] = f"Bearer {config.gateway_api_key}"
@@ -45,9 +52,16 @@ def chat_completion(
         content = None
     if not isinstance(content, str) or not content.strip():
         raise ValueError(f"El AI gateway retornó una respuesta inválida: {body}")
-    if body["choices"][0].get("finish_reason") == "length":
+    truncated = body["choices"][0].get("finish_reason") == "length"
+    if truncated and truncated_notice is None:
         raise ValueError("La respuesta del AI gateway quedó incompleta por límite de tokens.")
-    return re.sub(r"<think>.*?</think>", "", content, flags=re.DOTALL).strip()
+    # Un razonamiento sin cerrar (respuesta cortada) también se descarta.
+    text = re.sub(r"<think>.*?(?:</think>|$)", "", content, flags=re.DOTALL).strip()
+    if truncated:
+        if not text:
+            raise ValueError("La respuesta del AI gateway quedó incompleta por límite de tokens.")
+        return f"{text}…\n\n{truncated_notice}"
+    return text
 
 
 def generate_answer(config: Config, question: str, documents: list[dict[str, Any]]) -> str:

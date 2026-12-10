@@ -29,6 +29,13 @@ GENERATIVE_JOBS = {
 }
 
 
+# Unas 250 palabras caben de sobra en 900 tokens; si el modelo se extiende igual, la
+# respuesta se entrega recortada con aviso en vez de perderse (~45 s a 20 tokens/s).
+ANSWER_WORDS = 250
+ANSWER_MAX_TOKENS = 900
+TRUNCATED_NOTICE = "_(Respuesta recortada por longitud. Pide que continúe si necesitas el resto.)_"
+
+
 def worker_engine():
     return create_engine(
         URL.create(
@@ -138,12 +145,20 @@ def process_job(engine, job, config: Config, space_id: UUID) -> None:
         "Responde en el idioma de la pregunta. Puedes usar conocimiento general, pero "
         "prioriza el contexto documental y no inventes hechos atribuidos a él. "
         "Si el contexto no alcanza, dilo claramente. No agregues una lista de referencias: "
-        "el sistema las adjuntará por separado.\n\n"
+        "el sistema las adjuntará por separado. Sé breve y directo: responde en menos de "
+        f"{ANSWER_WORDS} palabras, salvo que la pregunta pida explícitamente más detalle.\n\n"
         f"Conversación previa:\n{_history_text(history_rows) or '(Es el primer mensaje.)'}\n\n"
         f"Pregunta: {question}\n\n"
         f"Contexto documental:\n{context or '(No se encontraron chunks relevantes.)'}"
     )
-    answer = chat_completion(config, prompt, temperature=0, max_tokens=500, timeout=180)
+    answer = chat_completion(
+        config,
+        prompt,
+        temperature=0,
+        max_tokens=ANSWER_MAX_TOKENS,
+        timeout=180,
+        truncated_notice=TRUNCATED_NOTICE,
+    )
     body = json.dumps(
         {"messages": [{"role": "user", "content": prompt}]}, ensure_ascii=False
     ).encode()

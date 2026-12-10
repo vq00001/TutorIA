@@ -75,3 +75,20 @@ def test_empty_response_is_rejected(gateway):
 
     with pytest.raises(ValueError):
         llm.chat_completion(config, "Pregunta sintética")
+
+
+def test_length_limited_response_can_be_delivered_with_a_notice(gateway):
+    config, body = gateway
+    completion(body, "<think>pensando</think>La derivada mide", "length")
+
+    answer = llm.chat_completion(config, "Pregunta", truncated_notice="(Recortada.)")
+
+    assert answer == "La derivada mide…\n\n(Recortada.)"
+
+
+def test_truncated_response_with_only_reasoning_is_still_rejected(gateway):
+    config, body = gateway
+    completion(body, "<think>razonamiento sin cerrar", "length")
+
+    with pytest.raises(ValueError):
+        llm.chat_completion(config, "Pregunta", truncated_notice="(Recortada.)")
