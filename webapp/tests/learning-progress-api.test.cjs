@@ -101,13 +101,22 @@ test('conserva la evidencia de retirados y los intentos pendientes de autoevalua
   assert.equal(retry.examId, 'exam-1')
 })
 
-test('un intento calificado sin puntaje se omite sin ocultar el resto', async () => {
+test('un intento con puntaje fuera de rango se omite sin ocultar el resto', async () => {
   const { apiModule } = loadApi((url) =>
-    url.endsWith('/progress') ? [masteryRow] : [recentRow({ score: null }), recentRow({ id: 'attempt-2' })],
+    url.endsWith('/progress') ? [masteryRow] : [recentRow({ score: 150 }), recentRow({ id: 'attempt-2' })],
   )
   const result = await apiModule.loadCourseProgress('c', graph)
   assert.equal(result.recentExams.length, 1)
   assert.equal(result.skipped, 1)
+})
+
+test('conserva un intento calificado sin puntaje por omitir la autoevaluación', async () => {
+  const { apiModule } = loadApi((url) =>
+    url.endsWith('/progress') ? [masteryRow] : [recentRow({ score: null, countsForMastery: false })],
+  )
+  const result = await apiModule.loadCourseProgress('c', graph)
+  assert.equal(result.recentExams.length, 1)
+  assert.equal(result.recentExams[0].score, null)
 })
 
 test('consulta el desempeño por concepto con su ruta codificada', async () => {

@@ -256,7 +256,13 @@ export function ProgressOverview({
                   <h3>{attemptPath ? <Link to={attemptPath}>{exam.title}</Link> : exam.title}</h3>
                   <p>
                     {formatDate(exam.completedAt)} · {plural(exam.conceptsEvaluated, 'concepto evaluado', 'conceptos evaluados')}
-                    {pending ? ' · Falta autoevaluar' : !exam.countsForMastery ? ' · Reintento: no cambia tu dominio' : ''}
+                    {pending
+                      ? ' · Falta autoevaluar'
+                      : exam.score === null
+                        ? ' · Sin autoevaluar: no cuenta para tu dominio'
+                        : !exam.countsForMastery
+                          ? ' · Reintento: no cambia tu dominio'
+                          : ''}
                   </p>
                 </div>
                 <strong className="progress-exam-score">{exam.score === null ? '—' : `${exam.score}%`}</strong>

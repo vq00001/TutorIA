@@ -47,11 +47,20 @@ test('omite registros inválidos o duplicados y muestra el resto', () => {
   data.concepts.push('basura')
   data.recentExams.push({ ...data.recentExams[0] })
   data.recentExams.push({ ...data.recentExams[0], id: 'a3', completedAt: 'no-es-fecha' })
-  data.recentExams.push({ ...data.recentExams[0], id: 'a4', status: 'graded', score: null })
+  data.recentExams.push({ ...data.recentExams[0], id: 'a4', status: 'graded', score: 150 })
   const parsed = parseProgressViewData(data)
   assert.equal(parsed.concepts.length, 6)
   assert.equal(parsed.recentExams.length, 2)
   assert.equal(parsed.skipped, 7)
+})
+
+test('acepta un intento calificado sin puntaje por omitir la autoevaluación', () => {
+  const data = fixture()
+  data.recentExams.push({ ...data.recentExams[0], id: 'a5', status: 'graded', score: null, countsForMastery: false })
+  const parsed = parseProgressViewData(data)
+  const unscored = parsed.recentExams.find((exam) => exam.id === 'a5')
+  assert.equal(unscored.score, null)
+  assert.equal(parsed.skipped, 0)
 })
 
 test('recorta descripciones largas en vez de descartar el concepto', () => {

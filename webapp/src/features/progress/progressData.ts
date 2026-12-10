@@ -101,7 +101,8 @@ function parseRecentExam(item: unknown, conceptIds: Set<string>): RecentExamResu
   if (!Number.isFinite(Date.parse(completedAt))) throw new Error('Fecha de evaluación inválida')
   const status = item.status === undefined ? 'graded' : item.status
   if (status !== 'graded' && status !== 'needs_review') throw new Error('Estado de evaluación inválido')
-  const score = status === 'needs_review' && item.score === null ? null : boundedNumber(item.score, 'exam.score', 0, 100)
+  // Sin puntaje: falta autoevaluar, o se omitió la autoevaluación y todo era desarrollo.
+  const score = item.score === null ? null : boundedNumber(item.score, 'exam.score', 0, 100)
   if (!Array.isArray(item.conceptIds)) throw new Error('Conceptos de evaluación inválidos')
   // Los conceptos desconocidos o repetidos se omiten; el conteo se recalcula.
   const related = [...new Set(item.conceptIds.filter((value): value is string => typeof value === 'string' && conceptIds.has(value)))]

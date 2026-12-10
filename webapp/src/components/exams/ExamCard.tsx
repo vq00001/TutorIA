@@ -35,6 +35,7 @@ export function ExamCard({ exam, courseId }: { exam: ExamSummary; courseId: stri
       <div className="exam-card-title-row">
         <div><span className="exam-type-label">{exam.type}</span><h3>{exam.title}</h3></div>
         {score !== null && <span className="exam-score">{score}%</span>}
+        {state === 'completed' && score === null && <span className="exam-score is-unscored">Sin puntaje</span>}
       </div>
       <div className="exam-meta">
         <span className="exam-state-badge"><Icon size={13} aria-hidden="true" />{EXAM_STATE_LABEL[state]}</span>
