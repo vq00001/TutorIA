@@ -136,10 +136,14 @@ def list_concept_mastery(conn: Connection, course_id: UUID) -> list[RowMapping]:
     return list(conn.execute(concept_mastery_statement(course_id)).mappings())
 
 
-def list_recent_graded_exams(
+def list_recent_submitted_exams(
     conn: Connection, course_id: UUID, *, limit: int = 10
 ) -> list[RowMapping]:
-    """Devuelve intentos calificados recientes y sus conceptos para el usuario actual."""
+    """Intentos entregados recientes (calificados o con autoevaluación pendiente).
+
+    counts_for_mastery indica si el intento generó evidencia de dominio: solo el
+    primer intento calificado de cada examen, y solo por sus preguntas autocorregidas.
+    """
     if not 1 <= limit <= 100:
         raise ValueError("limit debe estar entre 1 y 100")
     graded_concept_id = sa.case(
@@ -148,13 +152,21 @@ def list_recent_graded_exams(
     concept_ids = sa.func.array_remove(
         sa.func.array_agg(sa.distinct(graded_concept_id)), sa.null()
     ).label("concept_ids")
+    evidence_answer = answers.alias("mastery_answer")
+    counts_for_mastery = sa.exists(
+        sa.select(mastery_events.c.grade_id)
+        .join(evidence_answer, evidence_answer.c.id == mastery_events.c.grade_id)
+        .where(*_own_events(course_id), evidence_answer.c.attempt_id == exam_attempts.c.id)
+    )
     statement = (
         sa.select(
             exam_attempts.c.id,
             exams.c.id.label("exam_id"),
             exams.c.title,
-            exam_attempts.c.graded_at.label("completed_at"),
+            exam_attempts.c.status,
+            exam_attempts.c.submitted_at.label("completed_at"),
             exam_attempts.c.score_percent.label("score"),
+            counts_for_mastery.label("counts_for_mastery"),
             concept_ids,
         )
         .select_from(exam_attempts)
@@ -165,17 +177,18 @@ def list_recent_graded_exams(
         .outerjoin(questions, questions.c.id == answers.c.question_id)
         .where(
             generation_runs.c.course_id == course_id,
-            exam_attempts.c.status == "graded",
+            exam_attempts.c.status.in_(("graded", "needs_review")),
             exams.c.status == "ready",
         )
         .group_by(
             exam_attempts.c.id,
             exams.c.id,
             exams.c.title,
-            exam_attempts.c.graded_at,
+            exam_attempts.c.status,
+            exam_attempts.c.submitted_at,
             exam_attempts.c.score_percent,
         )
-        .order_by(exam_attempts.c.graded_at.desc(), exam_attempts.c.id)
+        .order_by(exam_attempts.c.submitted_at.desc(), exam_attempts.c.id)
         .limit(limit)
     )
     return list(conn.execute(statement).mappings())
@@ -188,7 +201,14 @@ def concept_mastery_statement(course_id: UUID):
             sa.func.count().label("count"),
             sa.func.sum(mastery_events.c.weight * mastery_events.c.value).label("positive"),
             sa.func.sum(mastery_events.c.weight * (1 - mastery_events.c.value)).label("negative"),
+            # Evidencia de exámenes retirados: cuenta para el dominio, pero sus
+            # preguntas ya no se pueden listar ni revisar.
+            sa.func.count().filter(exam_attempts.c.status == "invalidated").label("retired"),
+            sa.func.count(sa.distinct(answers.c.exam_id)).label("exams"),
         )
+        .select_from(mastery_events)
+        .outerjoin(answers, answers.c.id == mastery_events.c.grade_id)
+        .outerjoin(exam_attempts, exam_attempts.c.id == answers.c.attempt_id)
         .where(*_own_events(course_id), mastery_events.c.algorithm_version == "beta_v1")
         .group_by(mastery_events.c.concept_id)
         .subquery()
@@ -207,6 +227,8 @@ def concept_mastery_statement(course_id: UUID):
             concepts.c.id.label("concept_id"),
             concepts.c.label,
             sa.func.coalesce(evidence.c.count, 0).label("evidence_count"),
+            sa.func.coalesce(evidence.c.retired, 0).label("retired_evidence_count"),
+            sa.func.coalesce(evidence.c.exams, 0).label("evidence_exam_count"),
             alpha.label("alpha"),
             beta.label("beta"),
             score.label("score"),

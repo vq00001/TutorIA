@@ -124,6 +124,7 @@ def test_manual_review_closes_attempt_and_invalidation_keeps_evidence(postgres, 
     assert (event["value"], event["weight"], event["algorithm_version"]) == (0, 1, "beta_v1")
     (row,) = list_concept_mastery(postgres, course)
     assert (row["alpha"], row["beta"], row["level"]) == (1, 2, "reinforce")
+    assert row["retired_evidence_count"] == 0
 
     postgres.exec_driver_sql("RESET ROLE")
     postgres.execute(
@@ -135,7 +136,12 @@ def test_manual_review_closes_attempt_and_invalidation_keeps_evidence(postgres, 
     # La evidencia numérica sobrevive al retiro del examen; el contenido no.
     (kept,) = list_mastery_evidence(postgres, course, concept)
     assert kept["grade_id"] == event["grade_id"]
-    assert list_concept_mastery(postgres, course)[0]["level"] == "reinforce"
+    (after,) = list_concept_mastery(postgres, course)
+    assert (after["level"], after["retired_evidence_count"], after["evidence_exam_count"]) == (
+        "reinforce",
+        1,
+        1,
+    )
     # Las preguntas retiradas quedan ocultas por RLS: el detalle por intento ya no se lista.
     assert list_concept_attempt_evidence(postgres, course, concept) == []
 
@@ -171,7 +177,7 @@ def test_exam_concept_is_optional_and_must_belong_to_course(postgres, progress_c
     assert (row["concept_id"], row["evidence_count"]) == (concept, 0)
 
 
-def test_recent_progress_exams_return_only_graded_user_results(
+def test_recent_progress_exams_return_submitted_user_results(
     postgres, progress_context, monkeypatch
 ):
     owner, peer, course, other_course = progress_context
@@ -180,6 +186,12 @@ def test_recent_progress_exams_return_only_graded_user_results(
     _submit_choice(postgres, course, exam, question, correct=True)
     _, pending_exam, _ = _exam(postgres, course, [replace(ALTERNATIVES, concept_id=concept)])
     start_exam_attempt(postgres, course, pending_exam)
+    _, written_exam, (written,) = _exam(postgres, course, [replace(DEVELOPMENT, concept_id=concept)])
+    review_attempt = start_exam_attempt(postgres, course, written_exam)
+    submit_exam_attempt(
+        postgres, course, review_attempt, [ExamAnswer(written["id"], text_answer="Mi respuesta")]
+    )
+    retry = _submit_choice(postgres, course, exam, question, correct=False)
 
     monkeypatch.setattr(dependencies, "transaction", lambda: nullcontext(postgres))
     client = TestClient(http_api.app)
@@ -189,8 +201,17 @@ def test_recent_progress_exams_return_only_graded_user_results(
 
     own = client.get(endpoint, headers=owner_headers)
     assert own.status_code == 200
-    [result] = own.json()["data"]
+    # El intento abierto no aparece; el pendiente de autoevaluación sí, sin puntaje.
+    reattempt, needs_review, result = own.json()["data"]
+    assert (reattempt["id"], reattempt["score"], reattempt["countsForMastery"]) == (
+        str(retry),
+        0,
+        False,
+    )
+    assert (needs_review["status"], needs_review["score"]) == ("needs_review", None)
+    assert needs_review["examId"] == str(written_exam)
     assert result["examId"] == str(exam)
+    assert (result["status"], result["countsForMastery"]) == ("graded", True)
     assert result["title"]
     assert result["score"] == 100
     assert result["conceptIds"] == [str(concept)]

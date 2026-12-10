@@ -804,7 +804,7 @@ paths:
       - $ref: '#/components/parameters/CourseId'
     get:
       tags: [Learning]
-      summary: Obtiene intentos calificados recientes del usuario en el curso
+      summary: Obtiene intentos entregados recientes del usuario en el curso (calificados o con autoevaluación pendiente)
       parameters:
         - name: limit
           in: query
@@ -1666,11 +1666,13 @@ components:
         data: { type: array, items: { $ref: '#/components/schemas/GenerateMaterial' } }
     ConceptMastery:
       type: object
-      required: [conceptId, label, evidenceCount, score, level]
+      required: [conceptId, label, evidenceCount, retiredEvidenceCount, evidenceExamCount, score, level]
       properties:
         conceptId: { type: string, format: uuid }
         label: { type: string }
         evidenceCount: { type: integer, minimum: 0 }
+        retiredEvidenceCount: { type: integer, minimum: 0, description: Evidencia que proviene de exámenes retirados; cuenta para el dominio }
+        evidenceExamCount: { type: integer, minimum: 0, description: Exámenes distintos de los que proviene la evidencia }
         score: { type: number, minimum: 0, maximum: 1 }
         level: { type: string, enum: [unknown, reinforce, developing, mastered] }
     ConceptMasteryListResponse:
@@ -1697,13 +1699,15 @@ components:
         data: { type: array, items: { $ref: '#/components/schemas/ConceptEvidence' } }
     RecentProgressExam:
       type: object
-      required: [id, examId, title, completedAt, score, conceptsEvaluated, conceptIds]
+      required: [id, examId, title, status, completedAt, score, countsForMastery, conceptsEvaluated, conceptIds]
       properties:
         id: { type: string, format: uuid, description: Identificador del intento }
         examId: { type: string, format: uuid }
         title: { type: string }
-        completedAt: { type: string, format: date-time }
-        score: { type: number, minimum: 0, maximum: 100, description: Redondeado a dos decimales }
+        status: { type: string, enum: [graded, needs_review] }
+        completedAt: { type: string, format: date-time, description: Momento de la entrega }
+        score: { type: number, minimum: 0, maximum: 100, nullable: true, description: Redondeado a dos decimales; nulo mientras falte autoevaluar }
+        countsForMastery: { type: boolean, description: Falso en reintentos, que no modifican el dominio }
         conceptsEvaluated: { type: integer, minimum: 0 }
         conceptIds:
           type: array

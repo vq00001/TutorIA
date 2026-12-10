@@ -30,7 +30,7 @@ from ...db.learning_plans import (
 from ...db.learning_progress import (
     list_concept_attempt_evidence,
     list_concept_mastery,
-    list_recent_graded_exams,
+    list_recent_submitted_exams,
 )
 from .dependencies import AuthenticatedConnection, ErrorResponse, error_response
 
@@ -83,6 +83,8 @@ class Mastery(LearningRow):
     concept_id: UUID
     label: str
     evidence_count: int
+    retired_evidence_count: int
+    evidence_exam_count: int
     score: float
     level: str
 
@@ -91,8 +93,10 @@ class RecentExam(LearningRow):
     id: UUID
     exam_id: UUID
     title: str
+    status: Literal["graded", "needs_review"]
     completed_at: datetime
-    score: float
+    score: float | None
+    counts_for_mastery: bool
     concepts_evaluated: int
     concept_ids: list[UUID]
 
@@ -219,10 +223,10 @@ def recent_progress_exams(
     if get_member_course(connection, courseId) is None:
         return _missing()
     results = []
-    for row in list_recent_graded_exams(connection, courseId, limit=limit):
+    for row in list_recent_submitted_exams(connection, courseId, limit=limit):
         item = dict(row)
         item["concepts_evaluated"] = len(item["concept_ids"])
-        item["score"] = round(float(item["score"]), 2)
+        item["score"] = None if item["score"] is None else round(float(item["score"]), 2)
         results.append(RecentExam.model_validate(item))
     return Result(data=results)
 
