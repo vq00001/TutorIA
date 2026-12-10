@@ -197,7 +197,11 @@ function ReviewedQuestionCard({
             ` · ${formatPoints(answer.points)}/${formatPoints(question.maxPoints)} pts`}
         </span>
       </div>
-      {question.topic && <span className="question-topic">{question.topic}</span>}
+      {question.topic && (
+        <span className="question-topic">
+          <b>Tema:</b> {question.topic}
+        </span>
+      )}
       <h2>{question.prompt}</h2>
 
       {question.type === 'development' ? (

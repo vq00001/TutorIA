@@ -360,7 +360,11 @@ function ExamRunner({
                 </button>
               </div>
 
-              {current.topic && <span className="question-topic">{current.topic}</span>}
+              {current.topic && (
+                <span className="question-topic">
+                  <b>Tema:</b> {current.topic}
+                </span>
+              )}
               <h2 id={`question-${current.id}`}>{current.prompt}</h2>
 
               {current.type === 'development' ? (
