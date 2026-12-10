@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -52,6 +52,7 @@ class Config:
     gateway_url: str = "http://localhost:4000"
     gateway_api_key: str = ""
     model_llm_revision: str = "unspecified"
+    provider_api_key: str | None = field(default=None, repr=False)
 
     @classmethod
     def from_env(cls) -> Config:

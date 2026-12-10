@@ -19,6 +19,7 @@ from ..db.jobs import claim_job, fail_job, recover_jobs, renew_job_lease
 from ..db.vector_search import generation_sources_for_hits, search_course_chunks
 from ..integrations.embeddings import embed
 from ..integrations.llm import chat_completion
+from ..integrations.user_ai import resolve_user_config
 from .lesson_worker import lesson_failure, process_lesson_job
 
 
@@ -82,6 +83,7 @@ def process_job(engine, job, config: Config, space_id: UUID) -> None:
 
     with engine.begin() as connection:
         set_user_context(connection, job.requested_by)
+        chat_config = resolve_user_config(connection, config, model=payload.get("model_name"))
         context = connection.scalar(
             select(
                 func.app.read_chat_context(
@@ -136,7 +138,7 @@ def process_job(engine, job, config: Config, space_id: UUID) -> None:
         f"Pregunta: {question}\n\n"
         f"Contexto documental:\n{context or '(No se encontraron chunks relevantes.)'}"
     )
-    answer = chat_completion(config, prompt, temperature=0, max_tokens=500, timeout=180)
+    answer = chat_completion(chat_config, prompt, temperature=0, max_tokens=500, timeout=180)
     body = json.dumps(
         {"messages": [{"role": "user", "content": prompt}]}, ensure_ascii=False
     ).encode()
@@ -240,7 +242,7 @@ def main() -> None:
                         continue
                 else:
                     error_code, retryable = "CHAT_GENERATION_FAILED", False
-                    print(f"Error al procesar {job.id}: {type(exc).__name__}: {exc}", flush=True)
+                    print(f"Error al procesar {job.id}: {type(exc).__name__}", flush=True)
                 with engine.begin() as connection:
                     fail_job(
                         connection,

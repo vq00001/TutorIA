@@ -44,6 +44,7 @@ def test_preview_requires_coordinator_and_closes_transaction_before_model(monkey
             state["open"] = False
 
     monkeypatch.setattr(graph_preview, "transaction", fake_transaction)
+    monkeypatch.setattr(graph_preview, "resolve_user_config", lambda _, base: base)
     monkeypatch.setattr(graph_preview, "get_session_user", lambda _connection, _token: uuid4())
     monkeypatch.setattr(graph_preview, "set_user_context", lambda *_: None)
     monkeypatch.setattr(
@@ -125,6 +126,7 @@ def test_preview_maps_model_failures_without_exposing_text(monkeypatch):
         yield object()
 
     monkeypatch.setattr(graph_preview, "transaction", fake_transaction)
+    monkeypatch.setattr(graph_preview, "resolve_user_config", lambda _, base: base)
     monkeypatch.setattr(graph_preview, "get_session_user", lambda *_: uuid4())
     monkeypatch.setattr(graph_preview, "set_user_context", lambda *_: None)
     monkeypatch.setattr(
@@ -162,6 +164,7 @@ def test_preview_accepts_pdf_and_passes_converted_text_to_graph_generator(monkey
         yield object()
 
     monkeypatch.setattr(graph_preview, "transaction", fake_transaction)
+    monkeypatch.setattr(graph_preview, "resolve_user_config", lambda _, base: base)
     monkeypatch.setattr(graph_preview, "get_session_user", lambda *_: uuid4())
     monkeypatch.setattr(graph_preview, "set_user_context", lambda *_: None)
     monkeypatch.setattr(
@@ -223,6 +226,7 @@ def test_preview_uses_active_document_chunks_and_checks_real_length(monkeypatch)
             state["open"] = False
 
     monkeypatch.setattr(graph_preview, "transaction", fake_transaction)
+    monkeypatch.setattr(graph_preview, "resolve_user_config", lambda _, base: base)
     monkeypatch.setattr(graph_preview, "get_session_user", lambda *_: uuid4())
     monkeypatch.setattr(graph_preview, "set_user_context", lambda *_: None)
     monkeypatch.setattr(graph_preview, "get_member_course",

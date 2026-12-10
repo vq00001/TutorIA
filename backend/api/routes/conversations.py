@@ -11,6 +11,7 @@ from pydantic import AwareDatetime, BaseModel, Field, field_validator
 from sqlalchemy.exc import DBAPIError
 
 from ...core.config import Config
+from ...integrations.user_ai import requested_model, resolve_user_config
 from ...db.citations import list_message_citations
 from ...db.conversations import (
     append_user_message,
@@ -183,7 +184,7 @@ def conversations_direct(
         return error_response(403, "CHAT_NOT_ACTIVE", "La conversación no admite mensajes.")
 
     try:
-        config = Config.from_env()
+        config = resolve_user_config(connection, Config.from_env())
         answer = chat_completion(config, payload.question, timeout=180)
         if not answer:
             raise ValueError("EMPTY_MODEL_RESPONSE")
@@ -308,12 +309,13 @@ def _send(
         message = append_user_message(
             conn, course_id, target, [{"type": "text", "text": payload.question}]
         )
+        model = requested_model(conn)
         generation = start_generation(
             conn,
             course_id,
             kind="chat",
             provider="ai_gateway",
-            model_name=config.model_llm,
+            model_name=model,
             model_revision=config.model_llm_revision,
             prompt_version="v1",
         )
@@ -328,6 +330,7 @@ def _send(
                 "conversation_id": str(target),
                 "reply_id": str(message),
                 "include_documents": payload.includeDocuments,
+                "model_name": model,
             },
         )
         return {

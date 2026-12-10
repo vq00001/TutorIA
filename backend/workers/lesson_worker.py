@@ -15,6 +15,7 @@ from ..db.lesson_context import load_lesson_job_context
 from ..db.vector_search import generation_sources_for_hits, search_course_chunks
 from ..integrations.embeddings import embed
 from ..integrations.llm import chat_completion
+from ..integrations.user_ai import resolve_user_config
 
 
 class LessonNodeNotFound(ValueError):
@@ -54,6 +55,7 @@ def process_lesson_job(engine, job, config: Config, space_id: UUID) -> UUID:
     query_vector = embed(config, [query])[0]
     with engine.begin() as connection:
         set_user_context(connection, job.requested_by)
+        lesson_config = resolve_user_config(connection, config, model=model_name)
         hits = search_course_chunks(
             connection,
             job.course_id,
@@ -65,7 +67,7 @@ def process_lesson_job(engine, job, config: Config, space_id: UUID) -> UUID:
 
     fragments = [hit["parent_text"] for hit in hits]
     prompt = build_lesson_prompt(context, fragments)
-    answer = chat_completion(config, prompt, model=model_name, max_tokens=1500)
+    answer = chat_completion(lesson_config, prompt, max_tokens=1500)
     content = build_lesson_content(answer, fragments=fragments).model_dump()
     body = json.dumps(
         {"messages": [{"role": "user", "content": prompt}]}, ensure_ascii=False

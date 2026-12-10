@@ -42,6 +42,7 @@ def _setup(monkeypatch):
             state["transaction_open"] = False
 
     monkeypatch.setattr(learning_gaps, "transaction", fake_transaction)
+    monkeypatch.setattr(learning_gaps, "resolve_user_config", lambda _, base: base)
     monkeypatch.setattr(learning_gaps, "get_session_user", lambda *_: state["user_id"])
     monkeypatch.setattr(learning_gaps, "set_user_context", lambda *_: None)
     monkeypatch.setattr(learning_gaps, "get_member_course", lambda *_: state["course"])

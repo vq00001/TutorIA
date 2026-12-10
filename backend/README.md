@@ -596,3 +596,13 @@ Guarda el resultado en `.env`, sin commitearlo. Cambiar esa clave impide
 descifrar las credenciales anteriores. Volver al proveedor local elimina
 la credencial almacenada. La API de persistencia devuelve solo metadatos;
 el acceso a la clave descifrada se reserva al uso interno.
+
+La generación autenticada usa la preferencia de cada cuenta. Para las
+credenciales personales, el adaptador HTTP consulta exclusivamente el
+proveedor seleccionado, sin registrarlas en el router compartido de LiteLLM.
+Qwen y los embeddings siguen usando la infraestructura local existente;
+si un proveedor externo falla, la generación recurre a Qwen sin enviarle
+la clave personal. En trabajos de chat y lección, se conserva el modelo
+solicitado y se recupera la clave al ejecutar el trabajo bajo la identidad
+del solicitante. Si cambió de proveedor, se utiliza Qwen.
+La generación de exámenes queda fuera del alcance de esta integración.

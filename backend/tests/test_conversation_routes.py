@@ -3,6 +3,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 from uuid import UUID, uuid4
 
+from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 
 from backend.api import app as http_api
@@ -10,6 +11,7 @@ from backend.api.routes import conversations, dependencies
 from backend.db.sessions import issue_session
 from db.courses import create_course
 from db.jobs import claim_job
+from db.user_ai_settings import save_current_ai_settings
 
 from .test_courses import _as_user, _user
 from .test_exams import _role
@@ -23,6 +25,7 @@ def test_direct_chat_returns_gateway_answer(monkeypatch):
         conversations, "get_member_course", lambda *_: SimpleNamespace(status="active")
     )
     monkeypatch.setattr(conversations.Config, "from_env", lambda: config)
+    monkeypatch.setattr(conversations, "resolve_user_config", lambda _, base: base)
     monkeypatch.setattr(conversations, "chat_completion", completion)
 
     response = conversations.conversations_direct(
@@ -41,6 +44,8 @@ def test_chat_replay_history_and_quota_rollback(postgres, monkeypatch):
     outsider_token = issue_session(postgres, outsider)
     _as_user(postgres, owner)
     course = create_course(postgres, name="Chat")
+    monkeypatch.setenv("AI_SETTINGS_ENCRYPTION_KEY", Fernet.generate_key().decode())
+    save_current_ai_settings(postgres, provider="gemini", api_key="test-key")
     monkeypatch.setattr(dependencies, "transaction", lambda: nullcontext(postgres))
     client = TestClient(http_api.app)
     path = f"/api/v1/courses/{course}/conversations"
@@ -88,4 +93,5 @@ def test_chat_replay_history_and_quota_rollback(postgres, monkeypatch):
         "conversation_id": accepted["conversationId"],
         "reply_id": accepted["messageId"],
         "include_documents": False,
+        "model_name": "chat-gemini",
     }

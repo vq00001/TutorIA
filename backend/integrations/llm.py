@@ -8,6 +8,7 @@ from typing import Any
 import requests
 
 from ..core.config import Config
+from .personal_completion import personal_completion
 
 
 def chat_completion(
@@ -20,6 +21,19 @@ def chat_completion(
     timeout: int = 180,
     response_format: dict[str, str] | None = None,
 ) -> str:
+    selected = model or config.model_llm
+    if config.provider_api_key:
+        if selected != config.model_llm:
+            raise ValueError("Modelo incompatible con la credencial seleccionada")
+        try:
+            content = personal_completion(
+                selected, config.provider_api_key, prompt, temperature=temperature,
+                max_tokens=max_tokens, timeout=timeout, response_format=response_format,
+            )
+            return re.sub(r"<think>.*?</think>", "", content, flags=re.DOTALL).strip()
+        except (requests.RequestException, ValueError, KeyError):
+            # Never forward the personal credential to the local gateway.
+            selected = "chat-principal"
     headers = {"Content-Type": "application/json"}
     if config.gateway_api_key:
         headers["Authorization"] = f"Bearer {config.gateway_api_key}"
@@ -28,7 +42,7 @@ def chat_completion(
         f"{config.gateway_url}/v1/chat/completions",
         headers=headers,
         json={
-            "model": model or config.model_llm,
+            "model": selected,
             "messages": [{"role": "user", "content": prompt}],
             "stream": False,
             "temperature": temperature,
@@ -44,7 +58,7 @@ def chat_completion(
     except (KeyError, IndexError, TypeError):
         content = None
     if not isinstance(content, str) or not content.strip():
-        raise ValueError(f"El AI gateway retornó una respuesta inválida: {body}")
+        raise ValueError("El AI gateway retornó una respuesta inválida")
     if body["choices"][0].get("finish_reason") == "length":
         raise ValueError("La respuesta del AI gateway quedó incompleta por límite de tokens.")
     return re.sub(r"<think>.*?</think>", "", content, flags=re.DOTALL).strip()
