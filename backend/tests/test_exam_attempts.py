@@ -9,6 +9,7 @@ from sqlalchemy.exc import IntegrityError, ProgrammingError
 
 from db.exam_attempts import (
     ExamAnswer,
+    answer_selections,
     answers,
     exam_attempts,
     get_exam_attempt,
@@ -201,15 +202,24 @@ def test_solutions_require_a_submitted_attempt_of_the_owner(postgres, attempt_co
         list_attempt_solutions(postgres, course, attempt)
 
 
-def test_exam_invalidation_removes_answers_and_score(postgres, attempt_context):
+def test_exam_invalidation_keeps_score_but_removes_answer_content(postgres, attempt_context):
     _, _, course, _ = attempt_context
-    generation, exam, (question,) = _exam(postgres, course, [ALTERNATIVES])
+    generation, exam, (choice, written) = _exam(postgres, course, [ALTERNATIVES, DEVELOPMENT])
     attempt = start_exam_attempt(postgres, course, exam)
-    _, correct, _ = _options(question)
-    assert (
-        submit_exam_attempt(postgres, course, attempt, [ExamAnswer(question["id"], [correct])])
-        == attempt
+    _, correct, _ = _options(choice)
+    submit_exam_attempt(
+        postgres,
+        course,
+        attempt,
+        [ExamAnswer(choice["id"], [correct]), ExamAnswer(written["id"], text_answer="Mi texto")],
     )
+    _, pending = list_attempt_answers(postgres, course, attempt)
+    review_development_answer(
+        postgres, course, attempt, pending["id"], points=Decimal("0.5"), feedback="Me faltó algo"
+    )
+    graded = get_exam_attempt(postgres, course, attempt)
+    assert graded["status"] == "graded" and graded["score_percent"] is not None
+    points_before = sorted(row["points"] for row in list_attempt_answers(postgres, course, attempt))
 
     postgres.exec_driver_sql("RESET ROLE")
     postgres.execute(
@@ -218,8 +228,45 @@ def test_exam_invalidation_removes_answers_and_score(postgres, attempt_context):
         .values(status="invalidated")
     )
     result = get_exam_attempt(postgres, course, attempt)
-    assert (result["status"], result["score_percent"]) == ("invalidated", None)
-    assert not postgres.execute(select(answers.c.id).where(answers.c.attempt_id == attempt)).all()
+    assert (result["status"], result["score_percent"], result["graded_at"]) == (
+        "invalidated",
+        graded["score_percent"],
+        graded["graded_at"],
+    )
+    rows = postgres.execute(
+        select(answers.c.text_answer, grades.c.points, grades.c.feedback, grades.c.redacted_at)
+        .join(grades, grades.c.answer_id == answers.c.id)
+        .where(answers.c.attempt_id == attempt)
+        .order_by(grades.c.points.desc())
+    ).all()
+    assert sorted(row.points for row in rows) == points_before
+    assert all(row.text_answer is None and row.feedback is None for row in rows)
+    # Solo el feedback manual queda marcado como borrado; la corrección automática no tenía.
+    assert [row.redacted_at is not None for row in rows] == [False, True]
+    assert not postgres.execute(
+        select(answer_selections.c.answer_id).where(
+            answer_selections.c.answer_id.in_(
+                select(answers.c.id).where(answers.c.attempt_id == attempt)
+            )
+        )
+    ).all()
+
+
+def test_redacted_grades_must_come_from_a_retired_exam_feedback(postgres, attempt_context):
+    """Un feedback manual solo puede faltar si quedó marcado como borrado."""
+    _, _, course, _ = attempt_context
+    _, exam, (written,) = _exam(postgres, course, [DEVELOPMENT])
+    attempt = start_exam_attempt(postgres, course, exam)
+    submit_exam_attempt(postgres, course, attempt, [ExamAnswer(written["id"], text_answer="x")])
+    (pending,) = list_attempt_answers(postgres, course, attempt)
+    review_development_answer(
+        postgres, course, attempt, pending["id"], points=Decimal(1), feedback="Bien"
+    )
+    postgres.exec_driver_sql("RESET ROLE")
+    with pytest.raises(IntegrityError, match="grades_status_points"), postgres.begin_nested():
+        postgres.execute(
+            update(grades).where(grades.c.answer_id == pending["id"]).values(feedback=None)
+        )
 
 
 def test_development_reviews_close_attempt_only_after_last_pending_answer(

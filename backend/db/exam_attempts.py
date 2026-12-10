@@ -21,6 +21,14 @@ _question_exam_key = sa.Index(
     unique=True,
 )
 
+# Un intento retirado conserva el puntaje que tenía, sin el contenido de sus respuestas.
+_attempt_status_score = sa.CheckConstraint(
+    "(status = 'graded' AND score_percent IS NOT NULL AND score_percent BETWEEN 0 AND 100) "
+    "OR (status = 'invalidated' AND (score_percent IS NULL OR score_percent BETWEEN 0 AND 100)) "
+    "OR (status NOT IN ('graded', 'invalidated') AND score_percent IS NULL)",
+    name="attempts_score",
+)
+
 exam_attempts = sa.Table(
     "exam_attempts",
     metadata,
@@ -42,11 +50,7 @@ exam_attempts = sa.Table(
         "status IN ('in_progress', 'expired', 'graded', 'needs_review', 'invalidated')",
         name="attempts_status",
     ),
-    sa.CheckConstraint(
-        "(status = 'graded' AND score_percent IS NOT NULL AND score_percent BETWEEN 0 AND 100) "
-        "OR (status <> 'graded' AND score_percent IS NULL)",
-        name="attempts_score",
-    ),
+    _attempt_status_score,
 )
 sa.Index(
     "exam_attempts_one_open",
@@ -103,8 +107,8 @@ _grade_status_points = sa.CheckConstraint(
     "(status = 'accepted' AND points IS NOT NULL AND points BETWEEN 0 AND 999.99999 "
     "AND method IS NOT NULL AND ("
     "(method = 'deterministic' AND feedback IS NULL) OR "
-    "(method = 'manual' AND feedback IS NOT NULL AND char_length(feedback) <= 10000 "
-    "AND feedback ~ '[^[:space:]]'))) OR "
+    "(method = 'manual' AND ((feedback IS NOT NULL AND char_length(feedback) <= 10000 "
+    "AND feedback ~ '[^[:space:]]') OR (feedback IS NULL AND redacted_at IS NOT NULL))))) OR "
     "(status = 'needs_review' AND points IS NULL AND method IS NULL AND feedback IS NULL)",
     name="grades_status_points",
 )
@@ -119,6 +123,8 @@ grades = sa.Table(
     sa.Column("status", sa.Text, nullable=False),
     sa.Column("method", sa.Text),
     sa.Column("feedback", sa.Text),
+    # Momento en que se borró el feedback al retirar el examen; los puntos se conservan.
+    sa.Column("redacted_at", sa.DateTime(timezone=True)),
     sa.Column("grader_version", sa.Text, nullable=False, server_default="v1"),
     sa.Column(
         "created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()
@@ -279,14 +285,24 @@ def install_exam_attempts(conn: Connection) -> None:
         table.create(conn, checkfirst=True)
         conn.exec_driver_sql(f"ALTER TABLE app.{table.name} ENABLE ROW LEVEL SECURITY")
         conn.exec_driver_sql(f"ALTER TABLE app.{table.name} FORCE ROW LEVEL SECURITY")
-    # Permite volver a ejecutar db-init sobre el esquema anterior de intentos.
-    if not any(
-        column["name"] == "feedback"
-        for column in sa.inspect(conn).get_columns("grades", schema="app")
-    ):
-        conn.exec_driver_sql("ALTER TABLE app.grades ADD COLUMN feedback text")
+    # Permite volver a ejecutar db-init sobre esquemas anteriores de intentos.
+    grade_columns = {
+        column["name"] for column in sa.inspect(conn).get_columns("grades", schema="app")
+    }
+    if not {"feedback", "redacted_at"} <= grade_columns:
+        conn.exec_driver_sql("ALTER TABLE app.grades ADD COLUMN IF NOT EXISTS feedback text")
+        conn.exec_driver_sql(
+            "ALTER TABLE app.grades ADD COLUMN IF NOT EXISTS redacted_at timestamptz"
+        )
         conn.execute(DropConstraint(_grade_status_points, isolate_from_table=False))
         conn.execute(AddConstraint(_grade_status_points, isolate_from_table=False))
+    score_rule = conn.exec_driver_sql(
+        "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
+        "WHERE conname = 'attempts_score' AND conrelid = 'app.exam_attempts'::regclass"
+    ).scalar()
+    if score_rule is not None and "invalidated" not in score_rule:
+        conn.execute(DropConstraint(_attempt_status_score, isolate_from_table=False))
+        conn.execute(AddConstraint(_attempt_status_score, isolate_from_table=False))
     _install_attempt_access(conn)
     _install_attempt_writes(conn)
     _install_development_review(conn)
@@ -641,9 +657,18 @@ def _install_attempt_invalidation(conn: Connection) -> None:
         LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp
         AS $$
         BEGIN
-            UPDATE app.exam_attempts SET status = 'invalidated', score_percent = NULL, graded_at = NULL
+            -- Se conserva el historial numérico (puntaje, fechas, puntos y evidencia de
+            -- dominio) y se borra todo contenido derivado de la fuente eliminada:
+            -- respuestas escritas, opciones elegidas y feedback de autoevaluación.
+            UPDATE app.exam_attempts SET status = 'invalidated'
             WHERE exam_id = NEW.id AND status <> 'invalidated';
-            DELETE FROM app.answers WHERE exam_id = NEW.id;
+            DELETE FROM app.answer_selections AS s USING app.answers AS a
+            WHERE s.answer_id = a.id AND a.exam_id = NEW.id;
+            UPDATE app.answers SET text_answer = NULL
+            WHERE exam_id = NEW.id AND text_answer IS NOT NULL;
+            UPDATE app.grades AS g SET feedback = NULL, redacted_at = clock_timestamp()
+            FROM app.answers AS a
+            WHERE g.answer_id = a.id AND a.exam_id = NEW.id AND g.feedback IS NOT NULL;
             RETURN NULL;
         END
         $$"""

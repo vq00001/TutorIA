@@ -5,7 +5,7 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import insert, update
+from sqlalchemy import insert, select, update
 from sqlalchemy.exc import IntegrityError, ProgrammingError
 
 from backend.api import app as http_api
@@ -13,6 +13,7 @@ from backend.api.routes import dependencies
 from backend.db.sessions import issue_session
 from db.exam_attempts import (
     ExamAnswer,
+    exam_attempts,
     get_exam_attempt,
     list_attempt_answers,
     review_development_answer,
@@ -21,7 +22,13 @@ from db.exam_attempts import (
 )
 from db.generations import generation_runs
 from db.learning_catalog import create_concept
-from db.learning_progress import list_concept_mastery, list_mastery_evidence, mastery_events
+from db.learning_progress import (
+    list_concept_attempt_evidence,
+    list_concept_mastery,
+    list_mastery_evidence,
+    mastery_events,
+)
+from db.purge import acknowledge_receipt, purge_pending, request_purge
 
 from . import test_exams
 from .test_exam_attempts import ALTERNATIVES, _exam
@@ -90,7 +97,7 @@ def test_progress_reuses_beta_thresholds_and_first_graded_attempt(postgres, prog
         )
 
 
-def test_manual_review_closes_attempt_and_invalidation_removes_evidence(postgres, progress_context):
+def test_manual_review_closes_attempt_and_invalidation_keeps_evidence(postgres, progress_context):
     owner, _, course, _ = progress_context
     concept = create_concept(postgres, course, label="Funciones")
     generation, exam, (choice, written) = _exam(
@@ -125,8 +132,25 @@ def test_manual_review_closes_attempt_and_invalidation_removes_evidence(postgres
         .values(status="invalidated")
     )
     _role(postgres, owner)
-    assert list_mastery_evidence(postgres, course, concept) == []
-    assert list_concept_mastery(postgres, course)[0]["level"] == "unknown"
+    # La evidencia numérica sobrevive al retiro del examen; el contenido no.
+    (kept,) = list_mastery_evidence(postgres, course, concept)
+    assert kept["grade_id"] == event["grade_id"]
+    assert list_concept_mastery(postgres, course)[0]["level"] == "reinforce"
+    # Las preguntas retiradas quedan ocultas por RLS: el detalle por intento ya no se lista.
+    assert list_concept_attempt_evidence(postgres, course, concept) == []
+
+    # Borrar el curso elimina también el historial conservado.
+    postgres.exec_driver_sql("RESET ROLE")
+    assert acknowledge_receipt(
+        postgres, request_purge(postgres, request_id=uuid4(), scope="course", subject_id=course)
+    )
+    assert purge_pending(postgres) == 1
+    assert not postgres.execute(
+        select(exam_attempts.c.id).where(exam_attempts.c.exam_id == exam)
+    ).all()
+    assert not postgres.execute(
+        select(mastery_events.c.grade_id).where(mastery_events.c.course_id == course)
+    ).all()
 
 
 def test_exam_concept_is_optional_and_must_belong_to_course(postgres, progress_context):
