@@ -171,13 +171,16 @@ interface ApiDashboardSummary {
   studyHours: number
   studyHoursPeriod: string
   studyHoursByDay: number[]
+  masteredConcepts?: number
 }
 
 function courseDto(course: Course): Course {
   return {
     ...course,
     subject: course.subject || 'General',
-    progress: Number(course.progress ?? 0),
+    progress: Math.max(0, Math.min(100, Math.round(Number(course.progress) || 0))),
+    masteredConcepts: Number(course.masteredConcepts) || 0,
+    totalConcepts: Number(course.totalConcepts) || 0,
     color: course.color || 'mauve',
     icon: course.icon || 'book',
     nextTopic: course.nextTopic || 'Por descubrir',
@@ -252,7 +255,8 @@ export const databaseApi: TutorIADataApi = {
       data: {
         ...response.data,
         streakDays: 0,
-        masteredConcepts: 0,
+        masteredConcepts: Number(response.data.masteredConcepts) || 0,
+        // Sin historial de dominio aún: la variación no se calcula.
         masteredConceptsChange: 0,
         roadmapStep: 0,
         roadmapTotal: 0,

@@ -102,8 +102,8 @@ export function HomePage() {
           <span>✓ Conceptos dominados</span>
 
           <strong>
-            {summary.masteredConcepts}{' '}
-            <small>+{summary.masteredConceptsChange}</small>
+            {summary.masteredConcepts}
+            {summary.masteredConceptsChange > 0 && <small> +{summary.masteredConceptsChange}</small>}
           </strong>
         </div>
       </section>
@@ -133,7 +133,7 @@ export function HomePage() {
                 </p>
 
                 <div className="course-progress-meta">
-                  <span>Tu progreso</span>
+                  <span>Conceptos dominados</span>
                   <strong>{course.progress}%</strong>
                 </div>
 

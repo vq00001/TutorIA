@@ -61,7 +61,7 @@ export function CoursePage() {
         <span className="eyebrow">TU ESPACIO DE APRENDIZAJE</span>
         <h1>{course.name}</h1>
         <p className="course-hero-description">{course.description || 'Un espacio para organizar tus materiales y avanzar en tus objetivos de aprendizaje.'}</p>
-        <div className="course-hero-meta"><span><GraduationCap size={15} /> {course.subject || 'Curso personal'}</span><span><BookOpenCheck size={15} /> {course.progress}% completado</span></div>
+        <div className="course-hero-meta"><span><GraduationCap size={15} /> {course.subject || 'Curso personal'}</span><span><BookOpenCheck size={15} /> {course.totalConcepts ? `${course.progress}% dominado · ${course.masteredConcepts ?? 0} de ${course.totalConcepts} conceptos` : 'Sin conceptos todavía'}</span></div>
         <div className="course-progress-track"><span style={{ width: `${Math.max(0, Math.min(100, course.progress))}%` }} /></div>
       </header>
 
