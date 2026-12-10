@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, BookOpen, CheckCircle2, Clock3, Minus, Plus, RotateCcw, RefreshCw, X } from 'lucide-react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import mermaid from 'mermaid'
 import { useAppData } from '../contexts/AppDataContext'
-import { listStudySessions, startStudySession, type StudySession } from '../services/databaseApi'
+import { createLearningGoal, getCourseProgress, listLearningGoals, listStudySessions, startStudySession, updateLearningGoalStatus, updateStudySession, type ConceptProgress, type LearningGoal, type StudySession } from '../services/databaseApi'
 import type { GraphologyExport } from '../types'
 import { GraphProposalPanel } from '../components/graph/GraphProposalPanel'
 import { CourseBreadcrumb } from '../components/ui/CourseBreadcrumb'
@@ -24,14 +24,28 @@ function safeId(value: string) { return `concept_${value.replace(/[^a-zA-Z0-9_]/
 export function RoadmapPage() {
   const { courseId = '' } = useParams()
   const navigate = useNavigate()
+  const location = useLocation()
   const { status, courses, graphsByCourse, materialsByCourse, refreshGraph, loadError } = useAppData()
   const course = courses.find((item) => item.id === courseId)
   const nodes = useMemo(() => conceptsFromGraph(course ? graphsByCourse[course.id] : undefined), [course, graphsByCourse])
   const [sessions, setSessions] = useState<StudySession[]>([])
+  const [conceptProgress, setConceptProgress] = useState<ConceptProgress[]>([])
+  const [learningGoals, setLearningGoals] = useState<LearningGoal[]>([])
+  const [goalTitle, setGoalTitle] = useState('')
+  const [goalDate, setGoalDate] = useState('')
+  const [goalConceptIds, setGoalConceptIds] = useState<string[]>([])
+  const [goalBusy, setGoalBusy] = useState(false)
   const [lastTopic, setLastTopic] = useState('')
   const [sessionError, setSessionError] = useState('')
   const [starting, setStarting] = useState(false)
+  const startingRef = useRef(false)
   const [graphFormOpen, setGraphFormOpen] = useState(false)
+  useEffect(() => {
+    if ((location.state as { openGraphProposal?: boolean } | null)?.openGraphProposal) {
+      setGraphFormOpen(true)
+      navigate(location.pathname, { replace: true, state: null })
+    }
+  }, [location.pathname, location.state, navigate])
   const [zoom, setZoom] = useState(1)
   const [offset, setOffset] = useState({ x: 0, y: 0 })
   const [dragging, setDragging] = useState(false)
@@ -49,6 +63,25 @@ export function RoadmapPage() {
       if (previous) setLastTopic(localStorage.getItem(`tutoria-study-topic:${course.id}:${previous.id}`) ?? '')
     }).catch((error: unknown) => {
       if (live) setSessionError(error instanceof Error ? error.message : 'No se pudo cargar el historial.')
+    })
+    return () => { live = false }
+  }, [course?.id])
+
+  useEffect(() => {
+    if (!course) return
+    let live = true
+    listLearningGoals(course.id).then((data) => { if (live) setLearningGoals(data) })
+      .catch((error: unknown) => { if (live) setSessionError(error instanceof Error ? error.message : 'No se pudieron cargar los objetivos.') })
+    return () => { live = false }
+  }, [course?.id])
+
+  useEffect(() => {
+    if (!course) return
+    let live = true
+    getCourseProgress(course.id).then((data) => {
+      if (live) setConceptProgress(data)
+    }).catch((error: unknown) => {
+      if (live) setSessionError(error instanceof Error ? error.message : 'No se pudo cargar el progreso de los conceptos.')
     })
     return () => { live = false }
   }, [course?.id])
@@ -80,9 +113,9 @@ export function RoadmapPage() {
           element.setAttribute('role', 'button')
           element.setAttribute('aria-label', `Comenzar clase: ${topic.title}`)
           element.style.cursor = 'pointer'
-          element.addEventListener('click', () => { void openLesson(topic.title) })
+          element.addEventListener('click', () => { void openLesson(topic.key, topic.title) })
           element.addEventListener('keydown', (event) => {
-            if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); void openLesson(topic.title) }
+            if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); void openLesson(topic.key, topic.title) }
           })
         })
       }
@@ -96,21 +129,64 @@ export function RoadmapPage() {
 
   const orderedSessions = [...sessions].sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt))
   const lastSession = orderedSessions[0]
+  const continueNode = nodes.find((node) => node.title === lastTopic) ?? nodes[0]
   const completedTopics = new Set(orderedSessions.filter((item) => item.endedAt).map((item) => localStorage.getItem(`tutoria-study-topic:${course.id}:${item.id}`)).filter((topic): topic is string => Boolean(topic)))
   const completedCount = completedTopics.size
   const dateLabel = (value: string) => new Intl.DateTimeFormat('es-CL', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
 
-  async function openLesson(title: string) {
+  async function openLesson(nodeId: string, title: string, resumeSessionId?: string) {
+    if (startingRef.current) return
+    startingRef.current = true
     setStarting(true)
     setSessionError('')
     try {
-      const session = await startStudySession(courseId)
-      localStorage.setItem(`tutoria-study-topic:${courseId}:${session.id}`, title)
+      // Una sesión activa se reutiliza en el backend; cerrar la anterior evita
+      // asociar dos nodos distintos al mismo intervalo de estudio.
+      let sessionId = resumeSessionId
+      if (!sessionId) {
+        const currentSessions = await listStudySessions(courseId)
+        await Promise.all(currentSessions.filter((item) => !item.endedAt).map((item) => updateStudySession(courseId, item.id, 'finish')))
+        const session = await startStudySession(courseId)
+        sessionId = session.id
+        localStorage.setItem(`tutoria-study-topic:${courseId}:${session.id}`, title)
+      }
       setLastTopic(title)
-      navigate(`/cursos/${courseId}/chat?lesson=${encodeURIComponent(title)}&studySession=${session.id}`)
+      const query = new URLSearchParams({ lesson: title, nodeId, origin: 'course', studySession: sessionId })
+      navigate(`/cursos/${courseId}/chat?${query}`)
     } catch (error) {
       setSessionError(error instanceof Error ? error.message : 'No se pudo iniciar la clase.')
-    } finally { setStarting(false) }
+    } finally {
+      startingRef.current = false
+      setStarting(false)
+    }
+  }
+
+  async function addGoal(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!goalTitle.trim() || !goalConceptIds.length || goalBusy) return
+    setGoalBusy(true)
+    setSessionError('')
+    try {
+      await createLearningGoal(courseId, { title: goalTitle.trim(), conceptIds: goalConceptIds, targetDate: goalDate || null })
+      setLearningGoals(await listLearningGoals(courseId))
+      setGoalTitle('')
+      setGoalDate('')
+      setGoalConceptIds([])
+    } catch (error) {
+      setSessionError(error instanceof Error ? error.message : 'No se pudo crear el objetivo.')
+    } finally { setGoalBusy(false) }
+  }
+
+  async function changeGoal(goal: LearningGoal, state: 'completed' | 'archived') {
+    if (goalBusy) return
+    setGoalBusy(true)
+    setSessionError('')
+    try {
+      await updateLearningGoalStatus(courseId, goal.id, state)
+      setLearningGoals(await listLearningGoals(courseId))
+    } catch (error) {
+      setSessionError(error instanceof Error ? error.message : 'No se pudo actualizar el objetivo.')
+    } finally { setGoalBusy(false) }
   }
 
 
@@ -271,7 +347,8 @@ export function RoadmapPage() {
                   type="button"
                   key={node.key}
                   disabled={starting}
-                  onClick={() => void openLesson(node.title)}
+                  aria-label={`${node.title}${completedTopics.has(node.title) ? ', clase completada' : ''}`}
+                  onClick={() => void openLesson(node.key, node.title)}
                 >
                   <span className="roadmap-lesson-number">{index + 1}</span>
 
@@ -281,9 +358,17 @@ export function RoadmapPage() {
                     {node.description && (
                       <small>{node.description}</small>
                     )}
+                    {(() => {
+                      const mastery = conceptProgress.find((item) => item.concept_id === node.key)
+                      if (!mastery) return <small>Dominio: sin datos</small>
+                      const level = mastery.level === 'mastered' ? 'Dominado' : mastery.level === 'reinforce' ? 'Necesita refuerzo' : mastery.level === 'developing' ? 'En desarrollo' : 'Sin datos'
+                      return <small>Dominio: {level} · {Math.round(mastery.score * 100)}% · {mastery.evidence_count} evidencias</small>
+                    })()}
                   </span>
 
-                  <ArrowRight size={16} />
+                  {completedTopics.has(node.title)
+                    ? <span className="roadmap-lesson-complete-mark" aria-hidden="true"><CheckCircle2 size={17} /></span>
+                    : <ArrowRight size={16} />}
                 </button>
               ))}
             </div>
@@ -318,8 +403,10 @@ export function RoadmapPage() {
             type="button"
             disabled={starting || !nodes.length}
             onClick={() =>
-              void openLesson(
-                lastTopic || nodes[0]?.title || course.nextTopic,
+              continueNode && void openLesson(
+                continueNode.key,
+                continueNode.title,
+                lastTopic && continueNode.title === lastTopic ? lastSession?.id : undefined,
               )
             }
           >
@@ -359,6 +446,104 @@ export function RoadmapPage() {
         </article>
       </section>
 
+      <section className="roadmap-history roadmap-goals">
+        <div className="roadmap-section-title">
+          <h2>Objetivos de aprendizaje</h2>
+        </div>
+
+        <form onSubmit={(event) => { void addGoal(event) }}>
+          <label>
+            Objetivo
+            <input
+              value={goalTitle}
+              maxLength={255}
+              required
+              onChange={(event) => setGoalTitle(event.target.value)}
+            />
+          </label>
+
+          <label>
+            Fecha objetivo
+            <input
+              type="date"
+              value={goalDate}
+              onChange={(event) => setGoalDate(event.target.value)}
+            />
+          </label>
+
+          <fieldset>
+            <legend>Conceptos relacionados</legend>
+
+            {nodes.map((node) => (
+              <label key={node.key}>
+                <input
+                  type="checkbox"
+                  checked={goalConceptIds.includes(node.key)}
+                  onChange={(event) =>
+                    setGoalConceptIds((current) =>
+                      event.target.checked
+                        ? [...current, node.key]
+                        : current.filter((id) => id !== node.key)
+                    )
+                  }
+                />
+                {node.title}
+              </label>
+            ))}
+          </fieldset>
+
+          <button
+            className="primary-button"
+            type="submit"
+            disabled={goalBusy || !nodes.length}
+          >
+            {goalBusy ? 'Guardando…' : 'Crear objetivo'}
+          </button>
+        </form>
+
+        {learningGoals.length ? (
+          <ol>
+            {learningGoals.map((goal) => (
+              <li key={goal.id}>
+                <div>
+                  <strong>{goal.title}</strong>
+                  <small>
+                    {goal.status} ·{' '}
+                    {goal.concept_ids
+                      .map((id) =>
+                        nodes.find((node) => node.key === id)?.title ?? id
+                      )
+                      .join(', ')}
+                    {goal.target_date ? ` · Fecha: ${goal.target_date}` : ''}
+                  </small>
+                </div>
+
+                {goal.status === 'active' && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={goalBusy}
+                      onClick={() => void changeGoal(goal, 'completed')}
+                    >
+                      Completar
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={goalBusy}
+                      onClick={() => void changeGoal(goal, 'archived')}
+                    >
+                      Archivar
+                    </button>
+                  </>
+                )}
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <p className="roadmap-muted">Todavía no hay objetivos.</p>
+        )}
+      </section>
       {/* Historial de clases */}
       <section className="roadmap-history">
         <div className="roadmap-section-title">
@@ -461,10 +646,9 @@ export function RoadmapPage() {
             <GraphProposalPanel
               courseId={course.id}
               materials={materialsByCourse[course.id] ?? []}
-              onApplied={() => {
-                void refreshGraph(course.id).then(() =>
-                  setGraphFormOpen(false),
-                )
+              onApplied={async () => {
+                await refreshGraph(course.id)
+                setGraphFormOpen(false)
               }}
             />
           </section>

@@ -2,6 +2,7 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { Sparkles } from 'lucide-react'
+import { useToast } from '../../contexts/ToastContext'
 
 const FORMATS = [
   ['alternatives', 'Alternativas'],
@@ -26,6 +27,7 @@ export function ExamBuilder({
   const [questionCount, setQuestionCount] = useState(10)
   const [formats, setFormats] = useState<string[]>(['alternatives'])
   const [busy, setBusy] = useState(false)
+  const toast = useToast()
 
   const allTopicsSelected =
     topics.length > 0 &&
@@ -46,6 +48,7 @@ export function ExamBuilder({
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault()
     setBusy(true)
+    const progressId = toast.showProgress('Solicitando examen…')
 
     try {
       const { generatePersonalExam } = await import('../../services/examsApi')
@@ -54,9 +57,21 @@ export function ExamBuilder({
         topics: selectedTopics,
         questionCount,
         formats,
+      }, (attempts, maxAttempts, state) => {
+        toast.updateProgress(
+          progressId,
+          state === 'queued' ? 'Examen en espera de generación…' : 'Generando examen…',
+          state === 'queued'
+            ? `En cola · ${maxAttempts} intentos disponibles`
+            : `Intento ${attempts} de ${maxAttempts}`,
+        )
       })
 
+      toast.dismiss(progressId)
       onGenerate(exam.examId, exam.attemptId)
+    } catch (error) {
+      toast.dismiss(progressId)
+      toast.showError(error instanceof Error ? error.message : 'No se pudo generar el examen.')
     } finally {
       setBusy(false)
     }
