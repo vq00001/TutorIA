@@ -8,8 +8,10 @@ from backend.core.exam import (
     ExamFragment,
     InvalidExamResponse,
     build_exam_prompt,
+    check_question,
     exam_title,
     parse_exam_response,
+    question_plan,
     spec_from_payload,
 )
 
@@ -76,9 +78,36 @@ def test_prompt_lists_concepts_fragments_and_rules():
     fragment = ExamFragment(1, LIMITS.id, "Apuntes", "El límite de x cuando…")
     prompt = build_exam_prompt(_spec(), [fragment])
     assert "exactamente 2 preguntas" in prompt
-    assert str(LIMITS.id) in prompt and "Apuntes" in prompt
+    assert "Tipos, en este orden: alternatives, development" in prompt
+    assert str(LIMITS.id) in prompt and "[Fragmento 1] (documento: Apuntes)" in prompt
     assert "source_ranks entre 1 y 4" in prompt
-    assert "source_ranks como lista vacía" in build_exam_prompt(_spec(), [])
+    assert "source_ranks debe ser []" in build_exam_prompt(_spec(), [])
+
+
+def test_prompt_ends_with_the_expected_shape_after_the_material():
+    """Los modelos pequeños continúan el último JSON; el material no puede ir al final."""
+    fragment = ExamFragment(1, LIMITS.id, "Apuntes", "Texto del material")
+    prompt = build_exam_prompt(_spec(), [fragment], kinds=["true_false", "development"])
+    assert prompt.index("Texto del material") < prompt.index("TAREA")
+    example = json.loads(prompt[prompt.rindex('{"questions"') :])
+    assert [item["kind"] for item in example["questions"]] == ["true_false", "development"]
+
+
+def test_prompt_lists_questions_to_avoid():
+    prompt = build_exam_prompt(_spec(), [], avoid=["¿Qué es un límite?"])
+    assert "no las repitas" in prompt and "- ¿Qué es un límite?" in prompt
+    assert "no las repitas" not in build_exam_prompt(_spec(), [])
+
+
+def test_question_plan_alternates_requested_types():
+    spec = _spec(question_count=5, question_types=["alternatives", "true_false"])
+    assert question_plan(spec) == [
+        "alternatives",
+        "true_false",
+        "alternatives",
+        "true_false",
+        "alternatives",
+    ]
 
 
 def test_valid_response_maps_to_publish_payload():
@@ -107,6 +136,8 @@ def test_response_in_code_fence_and_extra_questions_are_accepted():
 @pytest.mark.parametrize(
     ("question", "code"),
     [
+        ({"kind": "alternatives"}, "EXAM_INVALID_SCHEMA"),
+        (_choice(explanation=""), "EXAM_INVALID_SCHEMA"),
         (_choice(concept_id=str(uuid4())), "EXAM_UNKNOWN_CONCEPT"),
         (_choice(kind="multiple"), "EXAM_UNREQUESTED_KIND"),
         (_choice(correct_indices=[0, 1]), "EXAM_INVALID_OPTIONS"),
@@ -121,21 +152,45 @@ def test_response_in_code_fence_and_extra_questions_are_accepted():
 )
 def test_invalid_questions_are_rejected(question, code):
     with pytest.raises(InvalidExamResponse, match=code):
-        _parse([question])
+        check_question(question, _spec(), source_count=2)
 
 
-def test_true_false_needs_two_options_and_sources_must_be_empty_without_fragments():
+def test_invalid_questions_are_dropped_and_valid_ones_kept():
+    questions = _parse([_choice(correct_indices=[9]), _choice(prompt="¿Otra?")])
+    assert [question["prompt"] for question in questions] == ["¿Otra?"]
+    with pytest.raises(InvalidExamResponse, match="EXAM_NO_VALID_QUESTIONS"):
+        _parse([_choice(correct_indices=[9])])
+
+
+def test_sources_are_deduplicated_and_trimmed_to_valid_ranks():
+    (question,) = _parse([_choice(source_ranks=[2, 2, 7, 1, 1])])
+    assert question["source_ranks"] == [2, 1]
+
+
+def test_closed_questions_ignore_malformed_development_fields():
+    (question,) = _parse([_choice(rubric="texto", expected_answer=["x"])])
+    assert (question["rubric"], question["expected_answer"]) == (None, None)
+
+
+def test_bare_list_or_single_question_is_accepted():
+    spec = _spec()
+    assert parse_exam_response(json.dumps([_choice()]), spec, source_count=2)
+    assert parse_exam_response(json.dumps(_choice()), spec, source_count=2)
+
+
+def test_true_false_needs_two_options_and_sources_are_dropped_without_fragments():
     spec = _spec(question_types=["true_false"])
     true_false = _choice(kind="true_false", options=["Verdadero", "Falso"], correct_indices=[0])
     assert _parse([true_false], spec=spec)[0]["kind"] == "true_false"
-    with pytest.raises(InvalidExamResponse, match="EXAM_INVALID_OPTIONS"):
+    with pytest.raises(InvalidExamResponse, match="EXAM_NO_VALID_QUESTIONS"):
         _parse([true_false | {"options": ["V", "F", "?"]}], spec=spec)
-    with pytest.raises(InvalidExamResponse, match="EXAM_INVALID_SOURCES"):
-        _parse([true_false], spec=spec, source_count=0)
-    assert _parse([true_false | {"source_ranks": []}], spec=spec, source_count=0)
+    (question,) = _parse([true_false], spec=spec, source_count=0)
+    assert question["source_ranks"] == []
 
 
-@pytest.mark.parametrize("body", ["no es json", "[]", '{"questions": []}', '{"questions": [{}]}'])
+@pytest.mark.parametrize(
+    "body", ["no es json", "[]", '{"questions": []}', '{"questions": [{}]}', '{"rank": 1}']
+)
 def test_malformed_responses_are_rejected(body):
     with pytest.raises(InvalidExamResponse):
         parse_exam_response(body, _spec(), source_count=0)

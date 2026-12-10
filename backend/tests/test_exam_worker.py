@@ -6,11 +6,11 @@ from unittest.mock import patch
 from uuid import UUID, uuid4
 
 import pytest
-from requests import Timeout
+from requests import HTTPError, Timeout
 from sqlalchemy import select
 
 from backend.core.config import Config
-from backend.core.exam import InvalidExamResponse
+from backend.core.exam import ExamConcept, InvalidExamResponse, spec_from_payload
 from backend.workers import exam_worker
 from db.exams import list_exam_questions, list_exams
 from db.generations import generation_runs
@@ -88,6 +88,7 @@ def test_worker_publishes_exam_linked_to_requested_concepts(postgres, worker_con
     assert llm.call_count == 2
     assert llm.call_args.kwargs["model"] == "chat"
     assert llm.call_args.kwargs["response_format"] == {"type": "json_object"}
+    assert llm.call_args.kwargs["temperature"] > 0
 
     _role(postgres, owner)
     assert (
@@ -112,13 +113,53 @@ def test_worker_rejects_invalid_responses_without_publishing(postgres, worker_co
     concept = create_concept(postgres, course, label="Límites")
     _submit(postgres, course, [concept])
 
-    _, error, llm = _run(postgres, ["no es json", json.dumps({"questions": []})])
+    responses = ["no es json", json.dumps({"questions": []}), ValueError("cortada")]
+    _, error, llm = _run(postgres, responses)
 
     assert isinstance(error, InvalidExamResponse)
-    assert llm.call_count == exam_worker.LLM_ATTEMPTS
+    assert llm.call_count == exam_worker.llm_attempts(1) == len(responses)
     assert exam_worker.exam_failure(error) == ("EXAM_INVALID_RESPONSE", False)
     _role(postgres, owner)
     assert list_exams(postgres, course) == []
+
+
+def test_worker_requests_only_missing_questions_without_repeats(postgres, worker_context):
+    owner, _, course, _ = worker_context
+    concept = create_concept(postgres, course, label="Derivadas")
+    _submit(postgres, course, [concept], question_count=3)
+
+    first = json.dumps({"questions": [_question(concept), _question(concept)]})
+    second = json.dumps(
+        {
+            "questions": [
+                _question(concept, prompt="¿Qué mide la pendiente?"),
+                _question(concept, prompt="¿Y la segunda derivada?"),
+            ]
+        }
+    )
+    _, exam, llm = _run(postgres, [first, second])
+
+    assert isinstance(exam, UUID), exam
+    assert llm.call_count == 2
+    retry_prompt = llm.call_args.args[1]
+    assert "exactamente 2 preguntas" in retry_prompt
+    assert "- ¿Qué describe la derivada?" in retry_prompt
+    _role(postgres, owner)
+    assert len(list_exam_questions(postgres, course, exam)) == 3
+
+
+def test_worker_publishes_a_shorter_exam_when_attempts_run_out(postgres, worker_context):
+    owner, _, course, _ = worker_context
+    concept = create_concept(postgres, course, label="Derivadas")
+    _submit(postgres, course, [concept], question_count=2)
+
+    only_one = json.dumps({"questions": [_question(concept)]})
+    _, exam, llm = _run(postgres, [only_one, "no es json", "no es json"])
+
+    assert isinstance(exam, UUID), exam
+    assert llm.call_count == exam_worker.llm_attempts(2)
+    _role(postgres, owner)
+    assert len(list_exam_questions(postgres, course, exam)) == 1
 
 
 def test_worker_fails_when_a_concept_no_longer_exists(postgres, worker_context):
@@ -143,3 +184,76 @@ def test_worker_fails_when_a_concept_no_longer_exists(postgres, worker_context):
 )
 def test_failures_are_classified(error, expected):
     assert exam_worker.exam_failure(error) == expected
+
+
+def _hit(parent, text="texto"):
+    return {"parent_id": parent, "parent_text": text, "locator": {"title": f"Doc {parent}"}}
+
+
+def test_retrieval_interleaves_concepts_within_the_material_budget():
+    first, second = (ExamConcept(uuid4(), label, "") for label in ("Límites", "Derivadas"))
+    long_text = "x" * (exam_worker.FRAGMENT_CHARS + 500)
+    results = {
+        "Límites": [_hit("a", long_text), _hit("b", long_text), _hit("c", long_text)],
+        "Derivadas": [_hit("a"), _hit("d", long_text)],
+    }
+    queries = iter(["Límites", "Derivadas"])
+    engine = SimpleNamespace(begin=lambda: nullcontext(None))
+    job = SimpleNamespace(requested_by=uuid4(), course_id=uuid4())
+    with (
+        patch.object(exam_worker, "set_user_context"),
+        patch.object(exam_worker, "embed", side_effect=lambda _c, texts: [[0.0]] * len(texts)),
+        patch.object(
+            exam_worker,
+            "search_course_chunks",
+            side_effect=lambda *_a, **_k: results[next(queries)],
+        ),
+    ):
+        hits, fragments = exam_worker._retrieve(engine, job, CONFIG, uuid4(), [first, second])
+
+    # "a" ya salió por el primer concepto; "c" no cabe en el presupuesto.
+    assert [hit["parent_id"] for hit in hits] == ["a", "b", "d"]
+    assert [fragment.concept_id for fragment in fragments] == [first.id, first.id, second.id]
+    assert [fragment.rank for fragment in fragments] == [1, 2, 3]
+    assert all(len(fragment.text) <= exam_worker.FRAGMENT_CHARS for fragment in fragments)
+    assert sum(len(fragment.text) for fragment in fragments) <= exam_worker.MATERIAL_CHARS
+
+
+def test_a_timed_out_batch_does_not_discard_the_exam():
+    concept = ExamConcept(uuid4(), "Derivadas", "")
+    spec = spec_from_payload(
+        {
+            "concept_ids": [str(concept.id)],
+            "question_count": 2,
+            "question_types": ["alternatives"],
+            "duration_seconds": 600,
+        },
+        [concept],
+    )
+    answer = json.dumps(
+        {"questions": [_question(concept.id), _question(concept.id, prompt="¿Otra?")]}
+    )
+    with patch.object(exam_worker, "chat_completion", side_effect=[Timeout(), answer]) as llm:
+        questions, prompts = exam_worker._generate_questions(CONFIG, "chat", spec, [], 0)
+    assert llm.call_count == len(prompts) == 2
+    assert len(questions) == 2
+
+
+def test_provider_errors_that_are_not_transient_stop_the_job():
+    concept = ExamConcept(uuid4(), "Derivadas", "")
+    spec = spec_from_payload(
+        {
+            "concept_ids": [str(concept.id)],
+            "question_count": 1,
+            "question_types": ["alternatives"],
+            "duration_seconds": 600,
+        },
+        [concept],
+    )
+    error = HTTPError(response=SimpleNamespace(status_code=401))
+    with (
+        patch.object(exam_worker, "chat_completion", side_effect=[error]) as llm,
+        pytest.raises(HTTPError),
+    ):
+        exam_worker._generate_questions(CONFIG, "chat", spec, [], 0)
+    assert llm.call_count == 1

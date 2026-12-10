@@ -1,6 +1,8 @@
 """Generación y publicación de exámenes privados vinculados a conceptos del curso."""
 
 import json
+from dataclasses import replace
+from itertools import zip_longest
 from uuid import UUID
 
 import requests
@@ -16,6 +18,7 @@ from ..core.exam import (
     build_exam_prompt,
     exam_title,
     parse_exam_response,
+    question_plan,
     spec_from_payload,
 )
 from ..db.connection import set_user_context
@@ -23,8 +26,20 @@ from ..db.vector_search import generation_sources_for_hits, search_course_chunks
 from ..integrations.embeddings import embed
 from ..integrations.llm import chat_completion
 
-MAX_FRAGMENTS = 12
-LLM_ATTEMPTS = 2
+MAX_FRAGMENTS = 8
+# El prompt completo (material + instrucciones) más la respuesta deben caber en el
+# contexto del modelo local (4096 tokens con qwen3:1.7b). Si no cabe, Ollama recorta el
+# inicio del prompt en silencio y el modelo responde sin instrucciones ni material.
+MATERIAL_CHARS = 5000
+FRAGMENT_CHARS = 1500
+MAX_OUTPUT_TOKENS = 2000
+# Lotes pequeños: acotan los tokens de salida y los modelos locales se equivocan menos.
+# Con ~20 tokens/s, 3 preguntas (~500-800 tokens) terminan antes del corte de 60 s del gateway.
+BATCH_SIZE = 3
+# Llamadas extra permitidas, además de las necesarias, para reponer preguntas descartadas.
+EXTRA_ATTEMPTS = 2
+# Algo de variación: evita lotes idénticos y que cada intento de práctica repita el examen.
+TEMPERATURE = 0.3
 
 
 class ExamConceptsUnavailable(ValueError):
@@ -62,29 +77,119 @@ def load_exam_job_context(connection, job) -> tuple[list[ExamConcept], str] | No
     return concepts, data.get("model_name")
 
 
+def _clip(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
+
 def _retrieve(engine, job, config: Config, space_id: UUID, concepts) -> tuple[list, list]:
-    """Busca fragmentos por concepto, sin repetir el mismo fragmento padre."""
+    """Busca fragmentos por concepto y los intercala dentro del presupuesto de material.
+
+    Intercalar evita que el primer concepto se quede con todo el presupuesto; los
+    fragmentos padre repetidos se omiten.
+    """
     queries = ["\n".join(filter(None, (c.label, c.description))) for c in concepts]
     vectors = embed(config, queries)
-    hits, fragments, seen = [], [], set()
     with engine.begin() as connection:
         set_user_context(connection, job.requested_by)
-        for concept, vector in zip(concepts, vectors, strict=True):
-            for hit in search_course_chunks(
-                connection,
-                job.course_id,
-                space_id,
-                vector,
-                limit=config.retrieval_limit,
-                threshold=config.similarity_threshold,
-            ):
-                if hit["parent_id"] in seen or len(hits) >= MAX_FRAGMENTS:
-                    continue
-                seen.add(hit["parent_id"])
-                hits.append(hit)
-                title = (hit["locator"] or {}).get("title") or "Documento del curso"
-                fragments.append(ExamFragment(len(hits), concept.id, title, hit["parent_text"]))
+        per_concept = [
+            [
+                (concept, hit)
+                for hit in search_course_chunks(
+                    connection,
+                    job.course_id,
+                    space_id,
+                    vector,
+                    limit=config.retrieval_limit,
+                    threshold=config.similarity_threshold,
+                )
+            ]
+            for concept, vector in zip(concepts, vectors, strict=True)
+        ]
+    hits, fragments, seen, used = [], [], set(), 0
+    for row in zip_longest(*per_concept):
+        for concept, hit in filter(None, row):
+            if hit["parent_id"] in seen or len(hits) >= MAX_FRAGMENTS:
+                continue
+            text = _clip(hit["parent_text"], FRAGMENT_CHARS)
+            if used + len(text) > MATERIAL_CHARS:
+                continue
+            seen.add(hit["parent_id"])
+            used += len(text)
+            hits.append(hit)
+            title = (hit["locator"] or {}).get("title") or "Documento del curso"
+            fragments.append(ExamFragment(len(hits), concept.id, title, text))
     return hits, fragments
+
+
+def _batch_retryable(exc: Exception) -> bool:
+    if isinstance(exc, requests.Timeout):
+        return True
+    response = getattr(exc, "response", None)
+    return response is not None and response.status_code in (408, 429, 504)
+
+
+def llm_attempts(question_count: int) -> int:
+    return -(-question_count // BATCH_SIZE) + EXTRA_ATTEMPTS
+
+
+def _generate_questions(config, model_name, spec, fragments, source_count):
+    """Pide preguntas por lotes hasta completar las solicitadas o agotar los intentos.
+
+    Cada lote pide los tipos que faltan según el plan y lista las preguntas ya
+    aceptadas para no repetirlas. Si se agotan los intentos con al menos una
+    pregunta válida, se publica un examen más corto en lugar de fallar.
+    """
+    pending = question_plan(spec)
+    questions: list[dict] = []
+    prompts: list[str] = []
+    seen: set[str] = set()
+    last_error: Exception = InvalidExamResponse("EXAM_NO_VALID_QUESTIONS")
+    for _ in range(llm_attempts(spec.question_count)):
+        if not pending:
+            break
+        kinds = pending[:BATCH_SIZE]
+        batch_spec = replace(
+            spec, question_count=len(kinds), question_types=tuple(dict.fromkeys(kinds))
+        )
+        prompt = build_exam_prompt(
+            batch_spec, fragments, kinds=kinds, avoid=[q["prompt"] for q in questions]
+        )
+        prompts.append(prompt)
+        try:
+            answer = chat_completion(
+                config,
+                prompt,
+                model=model_name,
+                temperature=TEMPERATURE,
+                max_tokens=MAX_OUTPUT_TOKENS,
+                timeout=300,
+                response_format={"type": "json_object"},
+            )
+            batch = parse_exam_response(answer, batch_spec, source_count=source_count)
+        except InvalidExamResponse as exc:
+            last_error = exc
+            continue
+        except (requests.Timeout, requests.HTTPError) as exc:
+            # Un lote lento o rechazado por el gateway no descarta lo ya generado.
+            if not _batch_retryable(exc):
+                raise
+            last_error = exc
+            continue
+        except ValueError as exc:
+            # Respuesta vacía o cortada por límite de tokens: se reintenta el lote.
+            last_error = InvalidExamResponse("EXAM_INVALID_JSON")
+            last_error.__cause__ = exc
+            continue
+        for question in batch:
+            key = question["prompt"].casefold()
+            if key in seen or question["kind"] not in pending:
+                continue
+            seen.add(key)
+            pending.remove(question["kind"])
+            questions.append(question)
+    if not questions:
+        raise last_error
+    return questions, prompts
 
 
 def process_exam_job(engine, job, config: Config, space_id: UUID) -> UUID:
@@ -99,24 +204,10 @@ def process_exam_job(engine, job, config: Config, space_id: UUID) -> UUID:
         raise ExamConceptsUnavailable() from exc
 
     hits, fragments = _retrieve(engine, job, config, space_id, spec.concepts)
-    prompt = build_exam_prompt(spec, fragments)
-    for attempt in range(LLM_ATTEMPTS):
-        answer = chat_completion(
-            config,
-            prompt,
-            model=model_name,
-            max_tokens=6000,
-            timeout=300,
-            response_format={"type": "json_object"},
-        )
-        try:
-            questions = parse_exam_response(answer, spec, source_count=len(hits))
-            break
-        except InvalidExamResponse:
-            if attempt == LLM_ATTEMPTS - 1:
-                raise
+    questions, prompts = _generate_questions(config, model_name, spec, fragments, len(hits))
     body = json.dumps(
-        {"messages": [{"role": "user", "content": prompt}]}, ensure_ascii=False
+        {"messages": [{"role": "user", "content": prompt} for prompt in prompts]},
+        ensure_ascii=False,
     ).encode()
 
     with engine.begin() as connection:
