@@ -165,6 +165,7 @@ function ChatPageContent() {
       progressId = toast.showProgress(
         'Preparando la lección…',
         `/cursos/${courseId}/chat?${searchParams.toString()}`,
+        'Volver a la lección',
       )
       lessonProgressToasts.set(preparationKey, progressId)
     }

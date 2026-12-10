@@ -16,7 +16,7 @@ interface ToastItem {
 interface ToastContextValue {
   showError: (message: string) => void
   showSuccess: (message: string) => void
-  showProgress: (message: string, returnTo?: string) => number
+  showProgress: (message: string, returnTo?: string, actionLabel?: string) => number
   showAction: (message: string, actionLabel: string, onAction: () => void) => void
   updateProgress: (id: number, message: string, details?: string) => void
   dismiss: (id: number) => void
@@ -60,12 +60,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   const showError = useCallback((message: string) => add('error', message), [add])
   const showSuccess = useCallback((message: string) => transient('success', message), [transient])
-  const showProgress = useCallback((message: string, returnTo?: string) => {
+  const showProgress = useCallback((message: string, returnTo?: string, actionLabel = 'Volver a la solicitud') => {
     const origin = currentLocation.current
     const id = add('progress', message)
     setToasts((items) => items.map((item) => item.id === id ? {
       ...item,
-      actionLabel: 'Volver a la solicitud',
+      actionLabel,
       onAction: () => navigate(returnTo ?? `${origin.pathname}${origin.search}${origin.hash}`),
     } : item))
     return id
@@ -73,8 +73,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const showAction = useCallback((message: string, actionLabel: string, onAction: () => void) => {
     const id = add('success', message)
     setToasts((items) => items.map((item) => item.id === id ? { ...item, actionLabel, onAction } : item))
-    timers.current.set(id, window.setTimeout(() => dismiss(id), 15000))
-  }, [add, dismiss])
+  }, [add])
   const updateProgress = useCallback((id: number, message: string, details?: string) => setToasts((items) => items.map((item) =>
       item.id === id ? { ...item, message, details } : item,
     )), [])
@@ -99,7 +98,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             <span className="app-toast-copy">
               <strong>{toast.message}</strong>
               {toast.details && <small>{toast.details}</small>}
-              {toast.actionLabel && <button className="app-toast-action" type="button" onClick={() => { dismiss(toast.id); toast.onAction?.() }}>{toast.actionLabel}</button>}
+              {toast.actionLabel && <button className="app-toast-action" type="button" onClick={() => toast.onAction?.()}>{toast.actionLabel}</button>}
             </span>
             <button type="button" onClick={() => dismiss(toast.id)} aria-label="Ocultar aviso">
               <X size={16} />

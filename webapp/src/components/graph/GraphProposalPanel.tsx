@@ -46,7 +46,7 @@ export function GraphProposalPanel({
       return
     }
 
-    toast.showAction('La propuesta del grafo está lista para revisar.', 'Ver propuesta', () => {
+    toast.showAction('La propuesta del grafo está lista para revisar.', 'Ver propuesta del grafo', () => {
       navigate(`/cursos/${courseId}/roadmap`, { state: { openGraphProposal: true } })
     })
   }
@@ -133,15 +133,14 @@ export function GraphProposalPanel({
       <fieldset className="graph-source-list">
         <legend>Archivos del curso</legend>
         {availableMaterials.length ? <>
-          <label className="graph-source-option graph-source-select-all">
-            <input type="checkbox" checked={allMaterialsSelected} onChange={(event) => setSelectedIds((ids) => {
+          <button className="exam-select-all" type="button" onClick={() => setSelectedIds((ids) => {
               const availableIds = new Set(availableMaterials.map((item) => item.id))
-              return event.target.checked
+              return !allMaterialsSelected
                 ? [...new Set([...ids, ...availableIds])]
                 : ids.filter((id) => !availableIds.has(id))
-            })} />
-            <span><strong>Agregar todos los archivos disponibles</strong></span>
-          </label>
+            })}>
+            {allMaterialsSelected ? 'Quitar selección' : 'Seleccionar todos'}
+          </button>
           {materials.map((material) => <label className="graph-source-option" key={material.id}><input type="checkbox" checked={selectedIds.includes(material.id)} disabled={['processing', 'queued', 'failed'].includes(material.status ?? 'ready')} onChange={(event) => setSelectedIds((ids) => event.target.checked ? [...ids, material.id] : ids.filter((id) => id !== material.id))} /><span><strong>{material.name}</strong><small>{material.status === 'ready' || !material.status ? 'Disponible' : material.status}</small></span></label>)}
         </> : <p className="graph-no-sources">No hay archivos disponibles. Puedes subir uno nuevo.</p>}
       </fieldset>
