@@ -7,12 +7,14 @@ from uuid import UUID
 
 from fastapi import APIRouter, Header, Query
 from fastapi.responses import JSONResponse
+import sqlalchemy as sa
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.exc import DBAPIError
 
 from ...core.config import Config
 from ...db.courses import get_member_course
 from ...db.exams import get_exam, list_exam_questions, list_exams
+from ...db.learning_catalog import concepts
 from ...db.submissions import CourseUnavailable, SubmissionConflict, submit_generation
 from .dependencies import AuthenticatedConnection, ErrorResponse, error_response
 
@@ -20,24 +22,34 @@ router = APIRouter(prefix="/courses/{courseId}/exams", tags=["Exams"])
 _ERRORS = {code: {"model": ErrorResponse} for code in (401, 404, 422)}
 ExamKind = Literal["diagnostic", "practice"]
 QuestionKind = Literal["alternatives", "multiple", "development", "true_false"]
+Difficulty = Literal["easy", "medium", "hard"]
 
 
 class GenerateExamRequest(BaseModel):
-    topic: str = Field(min_length=1, max_length=255)
+    conceptIds: list[UUID] = Field(min_length=1, max_length=20)
     questionCount: int = Field(ge=1, le=20)
+    kind: ExamKind = "practice"
+    difficulty: Difficulty = "medium"
     durationMinutes: int = Field(default=30, ge=1, le=120)
     questionTypes: list[Literal["alternatives", "multiple", "development", "true-false"]] | None = (
         Field(default=None, min_length=1, max_length=4)
     )
 
-    @field_validator("topic", mode="before")
+    @field_validator("conceptIds", "questionTypes")
     @classmethod
-    def normalize_topic(cls, value: object) -> object:
-        if isinstance(value, str):
-            if "\x00" in value:
-                raise ValueError("Tema inválido")
-            return value.strip()
+    def unique_items(cls, value: list | None) -> list | None:
+        if value is not None and len(set(value)) != len(value):
+            raise ValueError("No se permiten elementos repetidos")
         return value
+
+
+def _course_has_concepts(connection, course_id: UUID, concept_ids: list[UUID]) -> bool:
+    found = connection.scalar(
+        sa.select(sa.func.count())
+        .select_from(concepts)
+        .where(concepts.c.course_id == course_id, concepts.c.id.in_(concept_ids))
+    )
+    return found == len(concept_ids)
 
 
 class ExamSummary(BaseModel):
@@ -152,6 +164,8 @@ def exams_generate(
         return error_response(422, "INVALID_IDEMPOTENCY_KEY", "La clave no puede estar vacía.")
     if get_member_course(connection, courseId) is None:
         return error_response(404, "COURSE_NOT_FOUND", "Clase no encontrada.")
+    if not _course_has_concepts(connection, courseId, payload.conceptIds):
+        return error_response(422, "UNKNOWN_CONCEPT", "Algún concepto no pertenece a la clase.")
     try:
         config = Config.from_env()
         result = submit_generation(
@@ -165,7 +179,9 @@ def exams_generate(
             prompt_version="v1",
             deadline_at=datetime.now(timezone.utc) + timedelta(minutes=15),
             payload={
-                "topic": payload.topic,
+                "concept_ids": [str(concept_id) for concept_id in payload.conceptIds],
+                "exam_kind": payload.kind,
+                "difficulty": payload.difficulty,
                 "question_count": payload.questionCount,
                 "duration_seconds": payload.durationMinutes * 60,
                 "question_types": [kind.replace("-", "_") for kind in payload.questionTypes]

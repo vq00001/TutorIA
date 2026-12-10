@@ -7,6 +7,7 @@ from backend.api import app as http_api
 from backend.api.routes import dependencies
 from backend.db.sessions import issue_session
 from db.courses import create_course
+from db.learning_catalog import create_concept
 from db.exams import publish_exam
 from db.generations import record_generation_request
 from db.jobs import claim_job
@@ -20,19 +21,41 @@ def test_exam_generation_replay_and_private_detail(postgres, monkeypatch):
     tokens = {user: issue_session(postgres, user) for user in (owner, peer)}
     _as_user(postgres, owner)
     course = create_course(postgres, name="Evaluaciones")
+    concept = create_concept(postgres, course, label="Álgebra")
+    other_course = create_course(postgres, name="Otra")
+    foreign = create_concept(postgres, other_course, label="Ajeno")
     monkeypatch.setattr(dependencies, "transaction", lambda: nullcontext(postgres))
     client = TestClient(http_api.app)
     path = f"/api/v1/courses/{course}/exams"
     headers = {"Authorization": f"Bearer {tokens[owner]}", "Idempotency-Key": "exam"}
-    payload = {"topic": "Álgebra", "questionCount": 1, "questionTypes": ["multiple"]}
+    payload = {
+        "conceptIds": [str(concept)],
+        "questionCount": 1,
+        "questionTypes": ["multiple"],
+        "difficulty": "hard",
+    }
 
     first = client.post(path, json=payload, headers=headers)
     assert first.status_code == 202
     assert client.post(path, json=payload, headers=headers).json() == first.json()
-    assert client.post(path, json=payload | {"topic": "Otro"}, headers=headers).status_code == 409
     assert (
-        client.post(path, json=payload | {"questionCount": 21}, headers=headers).status_code == 422
+        client.post(path, json=payload | {"difficulty": "easy"}, headers=headers).status_code
+        == 409
     )
+    for invalid in (
+        {"questionCount": 21},
+        {"conceptIds": []},
+        {"conceptIds": [str(concept), str(concept)]},
+        {"difficulty": "extrema"},
+    ):
+        assert client.post(path, json=payload | invalid, headers=headers).status_code == 422
+    unknown = client.post(
+        path,
+        json=payload | {"conceptIds": [str(foreign)]},
+        headers=headers | {"Idempotency-Key": "ajeno"},
+    )
+    assert unknown.status_code == 422
+    assert unknown.json()["error"] == "UNKNOWN_CONCEPT"
     assert client.get(path, headers=headers).json() == {"data": []}
 
     accepted = first.json()["data"]
@@ -41,7 +64,9 @@ def test_exam_generation_replay_and_private_detail(postgres, monkeypatch):
     assert str(job.id) == accepted["jobId"]
     assert str(job.target_id) == accepted["generationId"]
     assert job.payload == {
-        "topic": "Álgebra",
+        "concept_ids": [str(concept)],
+        "exam_kind": "practice",
+        "difficulty": "hard",
         "question_count": 1,
         "duration_seconds": 1800,
         "question_types": ["multiple"],
