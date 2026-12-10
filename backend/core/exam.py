@@ -195,9 +195,12 @@ def build_exam_prompt(
         f"Tipos, en este orden: {', '.join(kinds)}.\n"
         "- alternatives: 3 a 6 opciones distintas y exactamente un índice correcto.\n"
         "- multiple: 3 a 6 opciones distintas y al menos un índice correcto.\n"
-        '- true_false: options exactamente ["Verdadero", "Falso"] y un índice correcto.\n'
-        "- development: options y correct_indices vacíos, expected_answer con la respuesta "
+        "- true_false: prompt es una afirmación (no una pregunta), options exactamente "
+        '["Verdadero", "Falso"] y un índice correcto.\n'
+        "- development: pregunta abierta para responder por escrito (nunca de verdadero o "
+        "falso), options y correct_indices vacíos, expected_answer con la respuesta "
         "modelo y rubric con criterios de corrección.\n"
+        "Las options van sin letras ni numeración: escribe solo el texto de cada opción.\n"
         "correct_indices usa posiciones desde 0. Toda pregunta lleva explanation, que justifica "
         "la respuesta correcta. concept_id es uno de los concept_id de arriba. "
         f"{sources_rule}\n\n"
@@ -223,6 +226,33 @@ def _source_ranks(ranks: list[int], source_count: int) -> list[int]:
     return valid[:4]
 
 
+# "A) ", "b. ", "(C) ", "1) ": la interfaz ya rotula las opciones con letras.
+_OPTION_LABEL = re.compile(r"^\s*(?:\(?[A-Fa-f1-6]\)|[A-Fa-f1-6][.:\-])\s+")
+_TRUE_FALSE_WORDS = re.compile(
+    r"verdader[oa]\s*(?:o|/|u)\s*fals[oa]|\bV\s*(?:o|/)\s*F\b", re.IGNORECASE
+)
+# Una pregunta verdadero/falso es una afirmación; estas formas piden desarrollar.
+_OPEN_QUESTION = re.compile(
+    r"^\s*(?:¿\s*)?(?:explica|describe|analiza|justifica|compara|argumenta|desarrolla|"
+    r"menciona|enumera|define|por\s*qu[eé]|c[oó]mo|qu[eé]|cu[aá]l(?:es)?|cu[aá]nto)\b",
+    re.IGNORECASE,
+)
+
+
+def _clean_options(options: list[str]) -> list[str]:
+    """Quita rótulos tipo "A)" solo si todas las opciones los traen (evita cortar texto real)."""
+    if options and all(_OPTION_LABEL.match(option) for option in options):
+        options = [_OPTION_LABEL.sub("", option, count=1).strip() for option in options]
+    return options
+
+
+def _true_false_options(options: list[str]) -> list[str] | None:
+    """Normaliza a ["Verdadero", "Falso"] o devuelve None si no son esas dos opciones."""
+    words = {"verdadero": "Verdadero", "v": "Verdadero", "falso": "Falso", "f": "Falso"}
+    normalized = [words.get(option.strip(" .").casefold()) for option in options]
+    return normalized if normalized == ["Verdadero", "Falso"] else None
+
+
 def check_question(raw: Any, spec: ExamSpec, *, source_count: int) -> dict:
     """Valida una pregunta y la devuelve con el formato de app.publish_exam."""
     try:
@@ -242,11 +272,21 @@ def check_question(raw: Any, spec: ExamSpec, *, source_count: int) -> dict:
         answer = draft.expected_answer.strip() if isinstance(draft.expected_answer, str) else ""
         if not _MIN_EXPECTED_ANSWER <= len(answer) <= 4000:
             raise InvalidExamResponse("EXAM_INVALID_DEVELOPMENT")
+        # Una pregunta de "verdadero o falso" con cuadro de texto confunde al alumno.
+        if _TRUE_FALSE_WORDS.search(draft.prompt):
+            raise InvalidExamResponse("EXAM_INVALID_DEVELOPMENT")
         options, keys = [], []
         expected_answer = answer
         criteria = draft.rubric.get("criteria") if isinstance(draft.rubric, dict) else None
         rubric = draft.rubric if isinstance(criteria, list) and criteria else _DEFAULT_RUBRIC
     else:
+        options = _clean_options(options)
+        if draft.kind == "true_false":
+            # Debe ser una afirmación con las opciones Verdadero y Falso, en ese orden.
+            tf_options = _true_false_options(options)
+            if tf_options is None or _OPEN_QUESTION.match(draft.prompt):
+                raise InvalidExamResponse("EXAM_INVALID_TRUE_FALSE")
+            options = tf_options
         single = draft.kind in ("alternatives", "true_false")
         if (
             not 2 <= len(options) <= 6

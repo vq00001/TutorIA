@@ -142,6 +142,14 @@ def test_response_in_code_fence_and_extra_questions_are_accepted():
         (_development(expected_answer=" "), "EXAM_INVALID_DEVELOPMENT"),
         (_development(expected_answer="B"), "EXAM_INVALID_DEVELOPMENT"),
         (_development(expected_answer=None), "EXAM_INVALID_DEVELOPMENT"),
+        (
+            _development(prompt="Indica si es verdadero o falso: la derivada es un límite."),
+            "EXAM_INVALID_DEVELOPMENT",
+        ),
+        (
+            _development(prompt="¿V o F? La derivada de una constante es 0."),
+            "EXAM_INVALID_DEVELOPMENT",
+        ),
     ],
 )
 def test_invalid_questions_are_rejected(question, code):
@@ -184,7 +192,12 @@ def test_bare_list_or_single_question_is_accepted():
 
 def test_true_false_needs_two_options_and_sources_are_dropped_without_fragments():
     spec = _spec(question_types=["true_false"])
-    true_false = _choice(kind="true_false", options=["Verdadero", "Falso"], correct_indices=[0])
+    true_false = _choice(
+        kind="true_false",
+        prompt="El límite de una constante es la misma constante.",
+        options=["Verdadero", "Falso"],
+        correct_indices=[0],
+    )
     assert _parse([true_false], spec=spec)[0]["kind"] == "true_false"
     with pytest.raises(InvalidExamResponse, match="EXAM_NO_VALID_QUESTIONS"):
         _parse([true_false | {"options": ["V", "F", "?"]}], spec=spec)
@@ -198,3 +211,32 @@ def test_true_false_needs_two_options_and_sources_are_dropped_without_fragments(
 def test_malformed_responses_are_rejected(body):
     with pytest.raises(InvalidExamResponse):
         parse_exam_response(body, _spec(), source_count=0)
+
+
+def test_option_labels_are_removed_only_when_every_option_has_one():
+    (labeled,) = _parse([_choice(options=["A) 0", "B) 1", "C) ∞"])])
+    assert labeled["options"] == ["0", "1", "∞"]
+    (mixed,) = _parse([_choice(options=["(a) 0", "b. 1", "C: ∞"])])
+    assert mixed["options"] == ["0", "1", "∞"]
+    (kept,) = _parse([_choice(options=["A) 0", "1", "∞"])])
+    assert kept["options"] == ["A) 0", "1", "∞"]
+
+
+def test_true_false_must_be_a_statement_with_true_and_false_options():
+    spec = _spec(question_types=["true_false"])
+    statement = _choice(
+        kind="true_false",
+        prompt="La derivada de una constante es cero.",
+        options=["a) verdadero", "b) falso"],
+        correct_indices=[0],
+    )
+    (question,) = _parse([statement], spec=spec)
+    assert question["options"] == ["Verdadero", "Falso"]
+    for changes in (
+        {"prompt": "Explica por qué la derivada de una constante es cero."},
+        {"prompt": "¿Qué es la derivada?"},
+        {"options": ["Sí", "No"]},
+        {"options": ["Falso", "Verdadero"]},
+    ):
+        with pytest.raises(InvalidExamResponse, match="EXAM_INVALID_TRUE_FALSE"):
+            check_question(statement | changes, spec, source_count=2)
