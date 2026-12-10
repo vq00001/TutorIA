@@ -16,7 +16,12 @@ from ...db.exam_attempts import list_latest_attempts
 from ...db.exams import get_exam, list_exam_questions, list_exams
 from ...db.learning_catalog import concepts
 from ...db.submissions import CourseUnavailable, SubmissionConflict, submit_generation
-from .dependencies import AuthenticatedConnection, ErrorResponse, error_response
+from .dependencies import (
+    GENERATION_QUOTA_MESSAGE,
+    AuthenticatedConnection,
+    ErrorResponse,
+    error_response,
+)
 from .exam_attempts import AttemptSummary, attempt_summary
 
 router = APIRouter(prefix="/courses/{courseId}/exams", tags=["Exams"])
@@ -205,7 +210,7 @@ def exams_generate(
         sqlstate = getattr(exc.orig, "sqlstate", None)
         primary = getattr(getattr(exc.orig, "diag", None), "message_primary", None)
         if (sqlstate, primary) == ("23514", "GENERATION_QUOTA_EXCEEDED"):
-            return error_response(429, primary, "Se alcanzó la cuota de generación.")
+            return error_response(429, primary, GENERATION_QUOTA_MESSAGE)
         if sqlstate == "42501":
             return error_response(403, "EXAM_FORBIDDEN", "La cuenta no puede generar exámenes.")
         raise

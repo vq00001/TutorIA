@@ -51,3 +51,12 @@ AuthenticatedConnection = Annotated[Connection, Depends(authenticated_connection
 
 def error_response(code: int, error: str, message: str) -> JSONResponse:
     return JSONResponse(status_code=code, content={"error": error, "message": message})
+
+
+# La cuota es compartida entre chat, exámenes y lecciones; una generación detenida
+# se libera sola al vencer su plazo (ver app.reserve_generation_quota).
+GENERATION_QUOTA_MESSAGE = (
+    "Ya tienes el máximo de generaciones en curso (chat, exámenes o lecciones). "
+    "Espera a que terminen e inténtalo de nuevo; si alguna quedó detenida, "
+    "se libera sola en unos minutos."
+)

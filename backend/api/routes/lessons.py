@@ -13,7 +13,12 @@ from ...core.lesson import NodeOrigin
 from ...db.courses import get_member_course
 from ...db.generated_materials import get_generated_material
 from ...db.lessons import request_lesson
-from .dependencies import AuthenticatedConnection, ErrorResponse, error_response
+from .dependencies import (
+    GENERATION_QUOTA_MESSAGE,
+    AuthenticatedConnection,
+    ErrorResponse,
+    error_response,
+)
 from .materials import MaterialResponse, material_response
 
 router = APIRouter(prefix="/courses/{courseId}/lessons", tags=["Learning"])
@@ -67,7 +72,7 @@ def lessons_request(
         if (sqlstate, reason) == ("22023", "LESSON_NODE_NOT_FOUND"):
             return error_response(404, reason, "Nodo no encontrado.")
         if (sqlstate, reason) == ("23514", "GENERATION_QUOTA_EXCEEDED"):
-            return error_response(429, reason, "Se alcanzó la cuota de generación.")
+            return error_response(429, reason, GENERATION_QUOTA_MESSAGE)
         if sqlstate == "42501":
             return error_response(403, "LESSON_FORBIDDEN", "La cuenta no puede solicitar lecciones.")
         raise
