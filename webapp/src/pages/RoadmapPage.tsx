@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, BookOpen, CheckCircle2, Clock3, Minus, Plus, RotateCcw, RefreshCw, X } from 'lucide-react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import mermaid from 'mermaid'
 import { useAppData } from '../contexts/AppDataContext'
-import { listStudySessions, startStudySession, updateStudySession, type StudySession } from '../services/databaseApi'
+import { createLearningGoal, getCourseProgress, listLearningGoals, listStudySessions, startStudySession, updateLearningGoalStatus, updateStudySession, type ConceptProgress, type LearningGoal, type StudySession } from '../services/databaseApi'
 import type { GraphologyExport } from '../types'
 import { GraphProposalPanel } from '../components/graph/GraphProposalPanel'
 import { CourseBreadcrumb } from '../components/ui/CourseBreadcrumb'
@@ -24,15 +24,28 @@ function safeId(value: string) { return `concept_${value.replace(/[^a-zA-Z0-9_]/
 export function RoadmapPage() {
   const { courseId = '' } = useParams()
   const navigate = useNavigate()
+  const location = useLocation()
   const { status, courses, graphsByCourse, materialsByCourse, refreshGraph, loadError } = useAppData()
   const course = courses.find((item) => item.id === courseId)
   const nodes = useMemo(() => conceptsFromGraph(course ? graphsByCourse[course.id] : undefined), [course, graphsByCourse])
   const [sessions, setSessions] = useState<StudySession[]>([])
+  const [conceptProgress, setConceptProgress] = useState<ConceptProgress[]>([])
+  const [learningGoals, setLearningGoals] = useState<LearningGoal[]>([])
+  const [goalTitle, setGoalTitle] = useState('')
+  const [goalDate, setGoalDate] = useState('')
+  const [goalConceptIds, setGoalConceptIds] = useState<string[]>([])
+  const [goalBusy, setGoalBusy] = useState(false)
   const [lastTopic, setLastTopic] = useState('')
   const [sessionError, setSessionError] = useState('')
   const [starting, setStarting] = useState(false)
   const startingRef = useRef(false)
   const [graphFormOpen, setGraphFormOpen] = useState(false)
+  useEffect(() => {
+    if ((location.state as { openGraphProposal?: boolean } | null)?.openGraphProposal) {
+      setGraphFormOpen(true)
+      navigate(location.pathname, { replace: true, state: null })
+    }
+  }, [location.pathname, location.state, navigate])
   const [zoom, setZoom] = useState(1)
   const [offset, setOffset] = useState({ x: 0, y: 0 })
   const [dragging, setDragging] = useState(false)
@@ -50,6 +63,25 @@ export function RoadmapPage() {
       if (previous) setLastTopic(localStorage.getItem(`tutoria-study-topic:${course.id}:${previous.id}`) ?? '')
     }).catch((error: unknown) => {
       if (live) setSessionError(error instanceof Error ? error.message : 'No se pudo cargar el historial.')
+    })
+    return () => { live = false }
+  }, [course?.id])
+
+  useEffect(() => {
+    if (!course) return
+    let live = true
+    listLearningGoals(course.id).then((data) => { if (live) setLearningGoals(data) })
+      .catch((error: unknown) => { if (live) setSessionError(error instanceof Error ? error.message : 'No se pudieron cargar los objetivos.') })
+    return () => { live = false }
+  }, [course?.id])
+
+  useEffect(() => {
+    if (!course) return
+    let live = true
+    getCourseProgress(course.id).then((data) => {
+      if (live) setConceptProgress(data)
+    }).catch((error: unknown) => {
+      if (live) setSessionError(error instanceof Error ? error.message : 'No se pudo cargar el progreso de los conceptos.')
     })
     return () => { live = false }
   }, [course?.id])
@@ -123,6 +155,34 @@ export function RoadmapPage() {
       startingRef.current = false
       setStarting(false)
     }
+  }
+
+  async function addGoal(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!goalTitle.trim() || !goalConceptIds.length || goalBusy) return
+    setGoalBusy(true)
+    setSessionError('')
+    try {
+      await createLearningGoal(courseId, { title: goalTitle.trim(), conceptIds: goalConceptIds, targetDate: goalDate || null })
+      setLearningGoals(await listLearningGoals(courseId))
+      setGoalTitle('')
+      setGoalDate('')
+      setGoalConceptIds([])
+    } catch (error) {
+      setSessionError(error instanceof Error ? error.message : 'No se pudo crear el objetivo.')
+    } finally { setGoalBusy(false) }
+  }
+
+  async function changeGoal(goal: LearningGoal, state: 'completed' | 'archived') {
+    if (goalBusy) return
+    setGoalBusy(true)
+    setSessionError('')
+    try {
+      await updateLearningGoalStatus(courseId, goal.id, state)
+      setLearningGoals(await listLearningGoals(courseId))
+    } catch (error) {
+      setSessionError(error instanceof Error ? error.message : 'No se pudo actualizar el objetivo.')
+    } finally { setGoalBusy(false) }
   }
 
 
@@ -294,6 +354,12 @@ export function RoadmapPage() {
                     {node.description && (
                       <small>{node.description}</small>
                     )}
+                    {(() => {
+                      const mastery = conceptProgress.find((item) => item.concept_id === node.key)
+                      if (!mastery) return <small>Dominio: sin datos</small>
+                      const level = mastery.level === 'mastered' ? 'Dominado' : mastery.level === 'reinforce' ? 'Necesita refuerzo' : mastery.level === 'developing' ? 'En desarrollo' : 'Sin datos'
+                      return <small>Dominio: {level} · {Math.round(mastery.score * 100)}% · {mastery.evidence_count} evidencias</small>
+                    })()}
                   </span>
 
                   {completedTopics.has(node.title)
@@ -370,6 +436,20 @@ export function RoadmapPage() {
             />
           </div>
         </article>
+      </section>
+
+      <section className="roadmap-history roadmap-goals">
+        <div className="roadmap-section-title"><h2>Objetivos de aprendizaje</h2></div>
+        <form onSubmit={(event) => { void addGoal(event) }}>
+          <label>Objetivo<input value={goalTitle} maxLength={255} required onChange={(event) => setGoalTitle(event.target.value)} /></label>
+          <label>Fecha objetivo<input type="date" value={goalDate} onChange={(event) => setGoalDate(event.target.value)} /></label>
+          <fieldset><legend>Conceptos relacionados</legend>{nodes.map((node) => <label key={node.key}><input type="checkbox" checked={goalConceptIds.includes(node.key)} onChange={(event) => setGoalConceptIds((current) => event.target.checked ? [...current, node.key] : current.filter((id) => id !== node.key))} />{node.title}</label>)}</fieldset>
+          <button className="primary-button" type="submit" disabled={goalBusy || !nodes.length}>{goalBusy ? 'Guardando…' : 'Crear objetivo'}</button>
+        </form>
+        {learningGoals.length ? <ol>{learningGoals.map((goal) => <li key={goal.id}>
+          <div><strong>{goal.title}</strong><small>{goal.status} · {goal.concept_ids.map((id) => nodes.find((node) => node.key === id)?.title ?? id).join(', ')}{goal.target_date ? ` · Fecha: ${goal.target_date}` : ''}</small></div>
+          {goal.status === 'active' && <><button type="button" disabled={goalBusy} onClick={() => void changeGoal(goal, 'completed')}>Completar</button><button type="button" disabled={goalBusy} onClick={() => void changeGoal(goal, 'archived')}>Archivar</button></>}
+        </li>)}</ol> : <p className="roadmap-muted">Todavía no hay objetivos.</p>}
       </section>
 
       {/* Historial de clases */}

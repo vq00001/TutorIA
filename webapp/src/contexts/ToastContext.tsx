@@ -8,12 +8,15 @@ interface ToastItem {
   kind: ToastKind
   message: string
   details?: string
+  actionLabel?: string
+  onAction?: () => void
 }
 
 interface ToastContextValue {
   showError: (message: string) => void
   showSuccess: (message: string) => void
   showProgress: (message: string) => number
+  showAction: (message: string, actionLabel: string, onAction: () => void) => void
   updateProgress: (id: number, message: string, details?: string) => void
   dismiss: (id: number) => void
 }
@@ -50,6 +53,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const showError = useCallback((message: string) => transient('error', message), [transient])
   const showSuccess = useCallback((message: string) => transient('success', message), [transient])
   const showProgress = useCallback((message: string) => add('progress', message), [add])
+  const showAction = useCallback((message: string, actionLabel: string, onAction: () => void) => {
+    const id = add('success', message)
+    setToasts((items) => items.map((item) => item.id === id ? { ...item, actionLabel, onAction } : item))
+    timers.current.set(id, window.setTimeout(() => dismiss(id), 15000))
+  }, [add, dismiss])
   const updateProgress = useCallback((id: number, message: string, details?: string) => setToasts((items) => items.map((item) =>
       item.id === id ? { ...item, message, details } : item,
     )), [])
@@ -57,9 +65,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     showError,
     showSuccess,
     showProgress,
+    showAction,
     updateProgress,
     dismiss,
-  }), [dismiss, showError, showProgress, showSuccess, updateProgress])
+  }), [dismiss, showAction, showError, showProgress, showSuccess, updateProgress])
 
   return (
     <ToastContext.Provider value={value}>
@@ -73,6 +82,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             <span className="app-toast-copy">
               <strong>{toast.message}</strong>
               {toast.details && <small>{toast.details}</small>}
+              {toast.actionLabel && <button className="app-toast-action" type="button" onClick={() => { dismiss(toast.id); toast.onAction?.() }}>{toast.actionLabel}</button>}
             </span>
             <button type="button" onClick={() => dismiss(toast.id)} aria-label="Ocultar aviso">
               <X size={16} />

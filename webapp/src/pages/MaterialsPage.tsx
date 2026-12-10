@@ -4,10 +4,12 @@ import { Link, useParams } from 'react-router-dom'
 
 import { MaterialDropzone } from '../components/materials/MaterialDropzone'
 import { MaterialList } from '../components/materials/MaterialList'
+import { MarkdownContent } from '../components/chat/MarkdownContent'
 import { canDeleteMaterial, uploaderLabel } from '../components/materials/materialPermissions'
 import { PageHeading } from '../components/ui/PageHeading'
 import { useAppData } from '../contexts/AppDataContext'
 import { compatible_file_formats, isSupportedFile } from '../types'
+import { getGeneratedMaterial, listGeneratedMaterials, type GeneratedMaterial, type GeneratedMaterialSummary } from '../services/databaseApi'
 
 export function MaterialsPage() {
   const { courseId } = useParams()
@@ -29,6 +31,10 @@ export function MaterialsPage() {
   const [verifiedCourseId, setVerifiedCourseId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [revision, setRevision] = useState(0)
+  const [generatedMaterials, setGeneratedMaterials] = useState<GeneratedMaterialSummary[]>([])
+  const [generatedError, setGeneratedError] = useState('')
+  const [selectedGenerated, setSelectedGenerated] = useState<GeneratedMaterial | null>(null)
+  const [generatedLoading, setGeneratedLoading] = useState(false)
 
   const course = courses.find((item) => item.id === courseId)
   const materials = course ? materialsByCourse[course.id] ?? [] : []
@@ -68,6 +74,31 @@ export function MaterialsPage() {
 
     return () => { active = false }
   }, [activeCourseId, refreshMaterials, getCourseMembers, revision])
+
+  useEffect(() => {
+    if (!activeCourseId) return
+    let active = true
+    setGeneratedError('')
+    void listGeneratedMaterials(activeCourseId).then((items) => {
+      if (active) setGeneratedMaterials(items)
+    }).catch((cause: unknown) => {
+      if (active) setGeneratedError(cause instanceof Error ? cause.message : 'No se pudieron cargar los materiales generados.')
+    })
+    return () => { active = false }
+  }, [activeCourseId, revision])
+
+  async function openGeneratedMaterial(material: GeneratedMaterialSummary) {
+    if (!course) return
+    setGeneratedLoading(true)
+    setGeneratedError('')
+    try {
+      setSelectedGenerated(await getGeneratedMaterial(course.id, material.id))
+    } catch (cause) {
+      setGeneratedError(cause instanceof Error ? cause.message : 'No se pudo abrir el material generado.')
+    } finally {
+      setGeneratedLoading(false)
+    }
+  }
 
   useEffect(() => {
     if (!activeCourseId || !hasPendingMaterials || refreshing || busy || refreshError) {
@@ -219,6 +250,30 @@ export function MaterialsPage() {
               getUploaderLabel={(material) =>
                 uploaderLabel(course?.members ?? [], profile?.id, material.uploadedById)}
             />
+          </section>
+
+          <section className="uploaded-section">
+            <div className="section-title-row">
+              <div><h2>Materiales generados <span>{generatedMaterials.length}</span></h2></div>
+            </div>
+            {generatedError && <p className="upload-notice" role="alert">{generatedError}</p>}
+            {generatedLoading && <p role="status">Cargando material…</p>}
+            {!generatedMaterials.length && !generatedError && <p className="empty-materials">Aún no hay materiales generados para este curso.</p>}
+            {!!generatedMaterials.length && <div className="material-list">
+              {generatedMaterials.map((material) => (
+                <article className="material-row" key={material.id}>
+                  <div className="material-meta"><strong>{material.title}</strong><small>{material.type} · {new Date(material.createdAt).toLocaleDateString('es-CL')}</small></div>
+                  <span className={`material-ready material-${material.status}`}>{material.status === 'active' ? 'Disponible' : material.status === 'invalidated' ? 'Invalidado' : 'Retirado'}</span>
+                  <button type="button" className="secondary-button" disabled={generatedLoading || material.status !== 'active'} onClick={() => void openGeneratedMaterial(material)}>Abrir</button>
+                </article>
+              ))}
+            </div>}
+            {selectedGenerated && <article className="no-course-card" aria-live="polite">
+              <h3>{selectedGenerated.title}</h3>
+              {typeof selectedGenerated.content.content_markdown === 'string'
+                ? <MarkdownContent content={selectedGenerated.content.content_markdown} />
+                : <pre style={{ whiteSpace: 'pre-wrap', font: 'inherit' }}>{JSON.stringify(selectedGenerated.content, null, 2)}</pre>}
+            </article>}
           </section>
         </main>
 

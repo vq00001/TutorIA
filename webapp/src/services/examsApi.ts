@@ -35,13 +35,25 @@ type ApiExam = ApiExamSummary & {
   questions: ApiQuestion[]
 }
 
-type ApiAttempt = {
+export type ExamAttempt = {
   id: string
-  status: string
+  examId: string
+  attemptNo: number
+  status: 'in_progress' | 'expired' | 'graded' | 'needs_review' | 'invalidated'
+  startedAt: string
+  deadlineAt: string
+  submittedAt: string | null
+  gradedAt: string | null
+  scorePercent: number | null
   answers: {
+    answerId: string
     questionId: string
     selectedOptionIds: string[]
     textAnswer: string | null
+    points: number | null
+    feedback: string | null
+    gradeStatus: string
+    gradeMethod: string | null
   }[]
 }
 
@@ -196,11 +208,23 @@ export async function loadExamDefinition(
   }
 }
 
+export async function loadExamAttempt(
+  courseId: string,
+  examId: string,
+  attemptId: string,
+): Promise<ExamAttempt> {
+  const response = await api<{ data: ExamAttempt }>(
+    path(courseId, `/${encodeURIComponent(examId)}/attempts/${encodeURIComponent(attemptId)}`),
+    'No se pudo cargar el intento.',
+  )
+  return response.data
+}
+
 export async function startExamAttempt(
   courseId: string,
   examId: string,
-): Promise<ApiAttempt> {
-  const response = await api<{ data: ApiAttempt }>(
+): Promise<ExamAttempt> {
+  const response = await api<{ data: ExamAttempt }>(
     path(courseId, `/${encodeURIComponent(examId)}/attempts`),
     'No se pudo iniciar el intento.',
     {
@@ -231,7 +255,7 @@ export async function submitExam(
     textAnswer: typeof answer === 'string' ? answer : null,
   }))
 
-  const response = await api<{ data: ApiAttempt }>(
+  const response = await api<{ data: ExamAttempt }>(
     path(
       courseId,
       `/${encodeURIComponent(examId)}/attempts/${encodeURIComponent(attemptId)}/submissions`,

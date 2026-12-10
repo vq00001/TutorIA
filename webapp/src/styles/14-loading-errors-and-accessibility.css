@@ -75,6 +75,9 @@
 .app-toast > button { display: grid; place-items: center; padding: 2px; border: 0; border-radius: 6px; background: transparent; color: var(--text-muted); cursor: pointer; }
 .app-toast > button:hover { background: var(--surface-soft); color: var(--text-strong); }
 .app-toast > button:focus-visible { outline: 2px solid var(--mauve); outline-offset: 2px; }
+.app-toast-copy .app-toast-action { justify-self: start; margin-top: 4px; padding: 0; border: 0; background: transparent; color: var(--mauve); font-size: 11px; font-weight: 700; cursor: pointer; }
+.app-toast-copy .app-toast-action:hover { text-decoration: underline; }
+.app-toast-copy .app-toast-action:focus-visible { outline: 2px solid var(--mauve); outline-offset: 3px; border-radius: 3px; }
 .toast-spinner { animation: toast-spin 1.2s linear infinite; }
 
 @keyframes toast-enter { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }

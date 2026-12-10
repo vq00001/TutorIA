@@ -5,7 +5,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 
 import { useAppData } from '../contexts/AppDataContext'
 import { useToast } from '../contexts/ToastContext'
-import { loadExamDefinition, submitExam } from '../services/examsApi'
+import { loadExamAttempt, loadExamDefinition, submitExam } from '../services/examsApi'
 import type { ExamDefinition } from '../types/exams'
 
 const KnowledgeGraph = lazy(() =>
@@ -41,7 +41,7 @@ export function TakeExamPage() {
     let active = true
     setExam(null)
     setLoadFailed(false)
-    void loadExamDefinition(courseId, examId).then((definition) => {
+    void loadExamDefinition(courseId, examId).then(async (definition) => {
       if (!active) return
       setExam(definition)
 
@@ -60,6 +60,26 @@ export function TakeExamPage() {
         } catch {
           localStorage.removeItem(`exam-draft:${definition.id}`)
         }
+      }
+
+      if (attemptId) {
+        const attempt = await loadExamAttempt(courseId, examId, attemptId)
+        if (!active) return
+
+        const restored: AnswerMap = {}
+        for (const answer of attempt.answers) {
+          const question = definition.questions.find((item) => item.id === answer.questionId)
+          if (!question) continue
+          if (answer.selectedOptionIds.length) {
+            restored[answer.questionId] = answer.selectedOptionIds
+              .map((id) => question.optionIds?.indexOf(id) ?? -1)
+              .filter((index) => index >= 0)
+          } else if (answer.textAnswer) {
+            restored[answer.questionId] = answer.textAnswer
+          }
+        }
+        setAnswers((current) => ({ ...current, ...restored }))
+        if (attempt.status !== 'in_progress') setSubmitted(true)
       }
     }).catch((error: unknown) => {
       if (!active) return

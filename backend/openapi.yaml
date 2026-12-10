@@ -751,6 +751,137 @@ paths:
               schema:
                 $ref: '#/components/schemas/CourseProgressResponse'
 
+  /courses/{courseId}/learning-goals:
+    parameters:
+      - $ref: '#/components/parameters/CourseId'
+    get:
+      tags: [Learning]
+      summary: Lista objetivos de aprendizaje del curso
+      responses:
+        '200':
+          description: Objetivos del curso
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LearningGoalListResponse' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [Learning]
+      summary: Crea un objetivo de aprendizaje
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LearningGoalRequest' }
+      responses:
+        '201':
+          description: Identificador del objetivo creado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/IdentifierResponse' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /courses/{courseId}/learning-goals/{goalId}:
+    parameters:
+      - $ref: '#/components/parameters/CourseId'
+      - name: goalId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    patch:
+      tags: [Learning]
+      summary: Completa o archiva un objetivo
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LearningGoalStatusRequest' }
+      responses:
+        '200':
+          description: Identificador del objetivo actualizado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/IdentifierResponse' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /courses/{courseId}/knowledge-graph/learning-gaps/preview:
+    parameters:
+      - $ref: '#/components/parameters/CourseId'
+    post:
+      tags: [Learning]
+      summary: Genera una vista previa de brechas a partir de resultados por concepto
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LearningGapRequest' }
+      responses:
+        '200':
+          description: Propuesta hipotética de nodos y recomendaciones
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LearningGapResponse' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '502': { description: Respuesta del modelo inválida }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '504': { description: Tiempo de espera agotado }
+
+  /courses/{courseId}/knowledge-graph/learning-gaps/accept:
+    parameters:
+      - $ref: '#/components/parameters/CourseId'
+    post:
+      tags: [Learning]
+      summary: Guarda nodos personales y recomendaciones aceptadas
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AcceptLearningGapsRequest' }
+      responses:
+        '201':
+          description: Identificadores de los recursos guardados
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AcceptedLearningGapsResponse' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /courses/{courseId}/knowledge-graph/learning-gaps/accepted:
+    parameters:
+      - $ref: '#/components/parameters/CourseId'
+    get:
+      tags: [Learning]
+      summary: Lista brechas de aprendizaje aceptadas del estudiante
+      responses:
+        '200':
+          description: Nodos personales y recomendaciones guardadas
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AcceptedLearningGapsResponse' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /courses/{courseId}/knowledge-graph/personalized:
+    parameters:
+      - $ref: '#/components/parameters/CourseId'
+    get:
+      tags: [Learning]
+      summary: Obtiene el grafo y orden de estudio personalizados
+      responses:
+        '200':
+          description: Grafo personalizado para el estudiante actual
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PersonalizedLearningGraphResponse' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /courses/{courseId}/study-sessions:
     parameters:
       - $ref: '#/components/parameters/CourseId'
@@ -1595,7 +1726,91 @@ components:
       type: object
       required: [data]
       properties:
-        data: { $ref: '#/components/schemas/CourseProgress' }
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/ConceptMastery' }
+    ConceptMastery:
+      type: object
+      required: [concept_id, label, evidence_count, score, level]
+      properties:
+        concept_id: { type: string, format: uuid }
+        label: { type: string }
+        evidence_count: { type: integer, minimum: 0 }
+        score: { type: number }
+        level: { type: string }
+    LearningGoal:
+      type: object
+      required: [id, title, status, target_date, concept_ids, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        status: { type: string }
+        target_date: { type: string, format: date, nullable: true }
+        concept_ids: { type: array, items: { type: string, format: uuid } }
+        created_at: { type: string, format: date-time }
+    LearningGoalListResponse:
+      type: object
+      required: [data]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/LearningGoal' } }
+    LearningGoalRequest:
+      type: object
+      required: [title, conceptIds]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 255 }
+        conceptIds: { type: array, minItems: 1, maxItems: 100, items: { type: string, format: uuid } }
+        targetDate: { type: string, format: date, nullable: true }
+    LearningGoalStatusRequest:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [completed, archived] }
+    LearningGapRequest:
+      type: object
+      required: [results]
+      properties:
+        results:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items:
+            type: object
+            required: [conceptId, correct, total]
+            properties:
+              conceptId: { type: string, format: uuid }
+              correct: { type: integer, minimum: 0 }
+              total: { type: integer, minimum: 1 }
+        threshold: { type: number, minimum: 0, maximum: 1, default: 0.4 }
+    LearningGapResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [userId, courseId, weak, newNodes, recommendations, discarded]
+          properties:
+            userId: { type: string, format: uuid }
+            courseId: { type: string, format: uuid }
+            weak: { type: array, items: { type: object } }
+            newNodes: { type: array, items: { type: object } }
+            recommendations: { type: array, items: { type: object } }
+            discarded: { type: integer }
+    AcceptLearningGapsRequest:
+      type: object
+      required: [recommendations]
+      properties:
+        newNodes: { type: array, maxItems: 20, items: { type: object } }
+        recommendations: { type: array, minItems: 1, maxItems: 50, items: { type: object } }
+    AcceptedLearningGapsResponse:
+      type: object
+      required: [data]
+      properties:
+        data: { type: object }
+    PersonalizedLearningGraphResponse:
+      type: object
+      required: [data]
+      properties:
+        data: { type: object }
     StudySession:
       type: object
       required: [id, courseId, startedAt, lastHeartbeatAt, endedAt, activeSeconds]

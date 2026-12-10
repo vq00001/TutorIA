@@ -4,6 +4,7 @@ import type { MaterialFile } from '../../types'
 import { compatible_file_formats } from '../../types'
 import { useToast } from '../../contexts/ToastContext'
 import { Upload } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
 
 const MAX_TEXT_BYTES = 800_000
 const MAX_PDF_BYTES = 20 * 1024 * 1024
@@ -21,6 +22,7 @@ export function GraphProposalPanel({
   onApplied?: () => void | Promise<void>
 }) {
   const toast = useToast()
+  const navigate = useNavigate()
   const mounted = useRef(true)
   const fileInput = useRef<HTMLInputElement>(null)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
@@ -42,10 +44,9 @@ export function GraphProposalPanel({
       return
     }
 
-    await applyCourseGraph(courseId, result)
-    proposalsByCourse.delete(courseId)
-    await onApplied?.()
-    toast.showSuccess('El grafo se generó y se agregó al plan de estudio.')
+    toast.showAction('La propuesta del grafo está lista para revisar.', 'Ver propuesta', () => {
+      navigate(`/cursos/${courseId}/roadmap`, { state: { openGraphProposal: true } })
+    })
   }
 
   async function generate(event: FormEvent) {
@@ -181,12 +182,12 @@ export function GraphProposalPanel({
 
     </form>
     {error && <p role="alert">{error}</p>}
-    {proposal && <div>
+    {proposal && <div className="graph-proposal-review">
       <h3>Propuesta: {proposal.nodes.length} conceptos y {proposal.edges.length} relaciones</h3>
       <ol>{proposal.nodes.map((node) => <li key={node.ref}><strong>{node.ref}: {node.label}</strong> — {node.description}</li>)}</ol>
       <h3>Dependencias propuestas</h3>
       <ol>{proposal.edges.map((edge, index) => <li key={`${edge.sourceRef}-${edge.targetRef}-${index}`}>{edge.sourceRef} → {edge.targetRef}: {edge.reason}</li>)}</ol>
-      <button type="button" disabled={busy} onClick={() => { void apply() }}>Guardar esta propuesta</button>
+      <button className="primary-button graph-save-button" type="button" disabled={busy} onClick={() => { void apply() }}>Guardar propuesta</button>
     </div>}
   </section>
 }
