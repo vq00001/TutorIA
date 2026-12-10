@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from backend.api import app as http_api
 from backend.api.routes import dependencies
+from backend.api.routes.exam_attempts import score
 from backend.db.sessions import issue_session
 from db.courses import create_course
 from db.exams import list_exam_questions
@@ -32,6 +33,9 @@ def test_attempt_routes_start_submit_and_return_private_result(postgres, monkeyp
     assert attempt["status"] == "in_progress"
     assert client.post(collection, headers=headers).json() == opened.json()
     path = f"{collection}/{attempt['id']}"
+    history = client.get(collection, headers=headers).json()["data"]
+    assert [item["id"] for item in history] == [attempt["id"]]
+    assert "answers" not in history[0]
 
     invalid = {"answers": [{"questionId": str(uuid4())}]}
     assert client.post(path + "/submissions", json=invalid, headers=headers).status_code == 422
@@ -58,6 +62,7 @@ def test_attempt_routes_start_submit_and_return_private_result(postgres, monkeyp
 
     private = {"Authorization": f"Bearer {outsider_token}"}
     assert client.get(path, headers=private).status_code == 404
+    assert client.get(collection, headers=private).status_code == 404
     assert client.post(path + "/submissions", json=payload, headers=private).status_code == 404
     wrong_exam = path.replace(str(exam), str(uuid4()))
     assert client.get(wrong_exam, headers=headers).status_code == 404
@@ -74,9 +79,9 @@ def test_attempt_routes_start_submit_and_return_private_result(postgres, monkeyp
     assert reviewed.status_code == 200
     updated = reviewed.json()["data"]
     assert updated["status"] == "graded"
-    assert Decimal(updated["scorePercent"]) == Decimal(90)
+    assert updated["scorePercent"] == 90
     answer = updated["answers"][1]
-    assert Decimal(answer["points"]) == Decimal("0.65")
+    assert answer["points"] == 0.65
     assert answer["feedback"] == feedback["feedback"]
     assert (answer["gradeStatus"], answer["gradeMethod"]) == ("accepted", "manual")
     assert client.get(path, headers=headers).json() == reviewed.json()
@@ -84,3 +89,9 @@ def test_attempt_routes_start_submit_and_return_private_result(postgres, monkeyp
     changed = client.put(review, json=feedback | {"points": "1"}, headers=headers)
     assert changed.status_code == 409
     assert changed.json()["error"] == "ANSWER_NOT_PENDING_REVIEW"
+
+
+def test_scores_are_rounded_for_the_api():
+    assert score(Decimal("66.66667")) == 66.67
+    assert score(Decimal("100.00000")) == 100
+    assert score(None) is None

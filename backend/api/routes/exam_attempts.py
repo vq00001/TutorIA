@@ -2,10 +2,10 @@
 
 from datetime import datetime, timezone
 from decimal import Decimal
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.exc import DBAPIError
@@ -14,6 +14,7 @@ from ...db.exam_attempts import (
     ExamAnswer,
     get_exam_attempt,
     list_attempt_answers,
+    list_exam_attempts,
     review_development_answer,
     start_exam_attempt,
     submit_exam_attempt,
@@ -60,27 +61,76 @@ class AnswerResult(BaseModel):
     questionId: UUID
     selectedOptionIds: list[UUID]
     textAnswer: str | None
-    points: Decimal | None
+    points: float | None
     feedback: str | None
-    gradeStatus: str
-    gradeMethod: str | None
+    gradeStatus: Literal["accepted", "needs_review"]
+    gradeMethod: Literal["deterministic", "manual"] | None
 
 
-class Attempt(BaseModel):
+AttemptStatus = Literal["in_progress", "expired", "graded", "needs_review", "invalidated"]
+
+
+class AttemptSummary(BaseModel):
     id: UUID
     examId: UUID
     attemptNo: int
-    status: Literal["in_progress", "expired", "graded", "needs_review", "invalidated"]
+    status: AttemptStatus
     startedAt: datetime
     deadlineAt: datetime
     submittedAt: datetime | None
     gradedAt: datetime | None
-    scorePercent: Decimal | None
+    scorePercent: float | None
+
+
+class Attempt(AttemptSummary):
     answers: list[AnswerResult]
 
 
 class AttemptResponse(BaseModel):
     data: Attempt
+
+
+class AttemptListResponse(BaseModel):
+    data: list[AttemptSummary]
+
+
+def score(value: Decimal | None) -> float | None:
+    """Redondea puntajes Numeric(8,5) para la API."""
+    return None if value is None else round(float(value), 2)
+
+
+def attempt_status(row) -> AttemptStatus:
+    """Un intento abierto cuyo plazo pasó se informa como vencido."""
+    if row.status == "in_progress" and row.deadline_at <= datetime.now(timezone.utc):
+        return "expired"
+    return row.status
+
+
+def attempt_summary(row) -> AttemptSummary:
+    return AttemptSummary(
+        id=row.id,
+        examId=row.exam_id,
+        attemptNo=row.attempt_no,
+        status=attempt_status(row),
+        startedAt=row.started_at,
+        deadlineAt=row.deadline_at,
+        submittedAt=row.submitted_at,
+        gradedAt=row.graded_at,
+        scorePercent=score(row.score_percent),
+    )
+
+
+def answer_result(item) -> AnswerResult:
+    return AnswerResult(
+        answerId=item.id,
+        questionId=item.question_id,
+        selectedOptionIds=item.selected_option_ids,
+        textAnswer=item.text_answer,
+        points=None if item.points is None else float(item.points),
+        feedback=item.feedback,
+        gradeStatus=item.grade_status,
+        gradeMethod=item.grade_method,
+    )
 
 
 def _not_found() -> JSONResponse:
@@ -93,38 +143,13 @@ def _read_attempt(connection, course_id: UUID, exam_id: UUID, attempt_id: UUID):
 
 
 def _result(connection, course_id: UUID, row) -> AttemptResponse:
-    status = row.status
-    if status == "in_progress" and row.deadline_at <= datetime.now(timezone.utc):
-        status = "expired"
+    summary = attempt_summary(row)
     answers = []
-    if status in ("graded", "needs_review"):
+    if summary.status in ("graded", "needs_review"):
         answers = [
-            AnswerResult(
-                answerId=item.id,
-                questionId=item.question_id,
-                selectedOptionIds=item.selected_option_ids,
-                textAnswer=item.text_answer,
-                points=item.points,
-                feedback=item.feedback,
-                gradeStatus=item.grade_status,
-                gradeMethod=item.grade_method,
-            )
-            for item in list_attempt_answers(connection, course_id, row.id)
+            answer_result(item) for item in list_attempt_answers(connection, course_id, row.id)
         ]
-    return AttemptResponse(
-        data=Attempt(
-            id=row.id,
-            examId=row.exam_id,
-            attemptNo=row.attempt_no,
-            status=status,
-            startedAt=row.started_at,
-            deadlineAt=row.deadline_at,
-            submittedAt=row.submitted_at,
-            gradedAt=row.graded_at,
-            scorePercent=row.score_percent,
-            answers=answers,
-        )
-    )
+    return AttemptResponse(data=Attempt(**summary.model_dump(), answers=answers))
 
 
 def _write_error(exc: DBAPIError) -> JSONResponse | None:
@@ -135,6 +160,19 @@ def _write_error(exc: DBAPIError) -> JSONResponse | None:
     if sqlstate == "23514" and primary in ("INVALID_EXAM_ANSWERS", "INVALID_ANSWER_OPTIONS"):
         return error_response(422, primary, "Revisa las respuestas del examen.")
     return None
+
+
+@router.get("", response_model=AttemptListResponse, responses=_ERRORS)
+def attempts_index(
+    courseId: UUID,
+    examId: UUID,
+    connection: AuthenticatedConnection,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+) -> AttemptListResponse | JSONResponse:
+    if get_exam(connection, courseId, examId) is None:
+        return error_response(404, "EXAM_NOT_FOUND", "Examen no encontrado.")
+    rows = list_exam_attempts(connection, courseId, examId, limit=limit)
+    return AttemptListResponse(data=[attempt_summary(row) for row in rows])
 
 
 @router.post("", response_model=AttemptResponse, responses=_WRITE_ERRORS)

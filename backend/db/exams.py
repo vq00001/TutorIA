@@ -271,8 +271,10 @@ def list_exam_questions(conn: Connection, course_id: UUID, exam_id: UUID) -> lis
             questions,
             sa.func.coalesce(options, sa.cast([], JSONB)).label("options"),
             sa.func.coalesce(sources, sa.cast([], JSONB)).label("sources"),
+            concepts.c.label.label("concept_label"),
         )
         .join(exams, exams.c.id == questions.c.exam_id)
+        .outerjoin(concepts, concepts.c.id == questions.c.concept_id)
         .join(generation_runs, generation_runs.c.id == exams.c.generation_id)
         .where(exams.c.id == exam_id, generation_runs.c.course_id == course_id)
         .order_by(questions.c.position)

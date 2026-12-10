@@ -210,6 +210,21 @@ def list_exam_attempts(
     return list(conn.execute(statement).mappings())
 
 
+def list_latest_attempts(
+    conn: Connection, course_id: UUID, exam_ids: Sequence[UUID]
+) -> dict[UUID, RowMapping]:
+    """Devuelve el intento más reciente de cada examen indicado."""
+    if not exam_ids:
+        return {}
+    statement = (
+        _course_attempts(course_id)
+        .where(exam_attempts.c.exam_id.in_(exam_ids))
+        .order_by(exam_attempts.c.exam_id, exam_attempts.c.attempt_no.desc())
+        .distinct(exam_attempts.c.exam_id)
+    )
+    return {row.exam_id: row for row in conn.execute(statement).mappings()}
+
+
 def get_exam_attempt(conn: Connection, course_id: UUID, attempt_id: UUID) -> RowMapping | None:
     statement = _course_attempts(course_id).where(exam_attempts.c.id == attempt_id)
     return conn.execute(statement).mappings().one_or_none()
