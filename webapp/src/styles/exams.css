@@ -147,14 +147,45 @@
   background: color-mix(in srgb, var(--blue) 10%, var(--surface));
 }
 
-.exam-card-icon.is-available {
+/* El color acompaña al texto del estado; nunca es la única señal. */
+.exam-card.state-in_progress .exam-card-icon,
+.exam-card.state-available .exam-card-icon {
   color: var(--green);
   background: color-mix(in srgb, var(--green) 12%, var(--surface));
 }
 
-.exam-card-icon.is-complete {
+.exam-card.state-needs_review .exam-card-icon,
+.exam-card.state-expired .exam-card-icon {
+  color: var(--peach);
+  background: color-mix(in srgb, var(--peach) 12%, var(--surface));
+}
+
+.exam-card.state-completed .exam-card-icon {
   color: var(--mauve);
   background: color-mix(in srgb, var(--mauve) 11%, var(--surface));
+}
+
+.exam-card.state-retired {
+  background: var(--surface-soft);
+}
+
+.exam-card.state-retired .exam-card-icon {
+  color: var(--text-muted);
+  background: var(--surface);
+}
+
+.exam-state-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-strong);
+  font-weight: 700;
+}
+
+.exam-card-note {
+  margin: 8px 0 0;
+  color: var(--text-muted);
+  font-size: 10px;
 }
 
 .exam-card-content {
@@ -205,21 +236,6 @@
   gap: 4px;
 }
 
-.exam-topics {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-  margin-top: 10px;
-}
-
-.exam-topics span {
-  padding: 4px 7px;
-  border-radius: 6px;
-  background: var(--surface-soft);
-  color: var(--text-muted);
-  font-size: 9px;
-}
-
 .exam-card-actions {
   display: flex;
   align-items: center;
@@ -262,32 +278,6 @@
 
 .exam-empty span {
   font-size: 11px;
-}
-
-.exam-notice {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 13px;
-  padding: 10px 12px;
-  border: 1px solid color-mix(in srgb, var(--green) 25%, var(--border));
-  border-radius: 9px;
-  background: color-mix(in srgb, var(--green) 8%, var(--surface));
-  color: var(--text);
-  font-size: 10px;
-}
-
-.exam-notice svg {
-  flex: 0 0 auto;
-  color: var(--green);
-}
-
-.exam-notice button {
-  margin-left: auto;
-  border: 0;
-  background: none;
-  color: var(--text-muted);
-  font-size: 18px;
 }
 
 .exam-builder,

@@ -6,9 +6,8 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ExamBuilder, type ExamTopic } from '../components/exams/ExamBuilder'
 import { ExamCard } from '../components/exams/ExamCard'
 import { useAppData } from '../contexts/AppDataContext'
-import {
-  loadCourseExams,
-} from '../services/examsApi'
+import { groupExams, type ExamGroup } from '../features/exams/examList'
+import { loadCourseExams } from '../services/examsApi'
 import type { ExamSummary } from '../types/exams'
 
 const KnowledgeGraph = lazy(() =>
@@ -17,7 +16,26 @@ const KnowledgeGraph = lazy(() =>
   })),
 )
 
-type ExamTab = 'upcoming' | 'history'
+const TABS: { id: ExamGroup; label: string; intro: string; empty: string }[] = [
+  {
+    id: 'pending',
+    label: 'Por rendir',
+    intro: 'Prácticas que aún puedes comenzar, continuar o autoevaluar.',
+    empty: 'No tienes exámenes pendientes',
+  },
+  {
+    id: 'completed',
+    label: 'Completados',
+    intro: 'Exámenes rendidos y calificados. Abre uno para revisar tus respuestas.',
+    empty: 'Aún no hay exámenes completados',
+  },
+  {
+    id: 'retired',
+    label: 'Retirados',
+    intro: 'Exámenes retirados porque se eliminó alguna de sus fuentes.',
+    empty: 'No hay exámenes retirados',
+  },
+]
 
 /** Lista de exámenes del curso y panel lateral con creación personal y grafo. */
 export function ExamPage() {
@@ -27,11 +45,10 @@ export function ExamPage() {
 
   const course = courses.find((item) => item.id === courseId)
 
-  const [tab, setTab] = useState<ExamTab>('upcoming')
+  const [tab, setTab] = useState<ExamGroup>('pending')
   const [exams, setExams] = useState<ExamSummary[]>([])
   const [examsState, setExamsState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [examsError, setExamsError] = useState('')
-  const [notice, setNotice] = useState('')
 
   // Carga de exámenes del curso; se descarta la respuesta si cambia el curso.
   useEffect(() => {
@@ -53,16 +70,12 @@ export function ExamPage() {
     return () => controller.abort()
   }, [courseId])
 
-  // Filtrado de exámenes según la pestaña seleccionada.
-  const shownExams = useMemo(
-    () =>
-      exams.filter((exam) =>
-        tab === 'history'
-          ? exam.status === 'completed'
-          : exam.status !== 'completed',
-      ),
-    [exams, tab],
-  )
+  // Agrupación por estado derivado del último intento.
+  const groups = useMemo(() => groupExams(exams), [exams])
+  // La pestaña de retirados solo aparece si hay alguno (o si está seleccionada).
+  const tabs = TABS.filter((item) => item.id !== 'retired' || groups.retired.length > 0 || tab === 'retired')
+  const activeTab = TABS.find((item) => item.id === tab) ?? TABS[0]
+  const shownExams = groups[activeTab.id]
 
   // Los hooks deben ejecutarse antes de cualquier retorno condicional.
   const graph = graphsByCourse[courseId]
@@ -118,99 +131,51 @@ export function ExamPage() {
       <div className="exam-page-layout">
         <main className="exam-list-column">
           {/* Pestañas */}
-          <div
-            className="exam-tabs"
-            role="tablist"
-            aria-label="Exámenes del curso"
-          >
-            <button
-              role="tab"
-              aria-selected={tab === 'upcoming'}
-              className={tab === 'upcoming' ? 'active' : ''}
-              onClick={() => setTab('upcoming')}
-            >
-              Próximos y sugeridos
-              <span>
-                {exams.filter((exam) => exam.status !== 'completed').length}
-              </span>
-            </button>
-
-            <button
-              role="tab"
-              aria-selected={tab === 'history'}
-              className={tab === 'history' ? 'active' : ''}
-              onClick={() => setTab('history')}
-            >
-              Históricos
-              <span>
-                {exams.filter((exam) => exam.status === 'completed').length}
-              </span>
-            </button>
-          </div>
-
-          {/* Aviso */}
-          {notice && (
-            <div className="exam-notice" role="status">
-              <BookOpenCheck size={16} />
-              {notice}
-
+          <div className="exam-tabs" role="tablist" aria-label="Exámenes del curso">
+            {tabs.map((item) => (
               <button
-                onClick={() => setNotice('')}
-                aria-label="Cerrar aviso"
+                key={item.id}
+                id={`exam-tab-${item.id}`}
+                role="tab"
+                aria-selected={tab === item.id}
+                aria-controls="exam-tab-panel"
+                className={tab === item.id ? 'active' : ''}
+                onClick={() => setTab(item.id)}
               >
-                ×
+                {item.label}
+                <span>{groups[item.id].length}</span>
               </button>
-            </div>
-          )}
-
-          {/* Descripción de la sección */}
-          {tab === 'upcoming' && (
-            <p className="exam-section-intro">
-              Evaluaciones programadas y prácticas recomendadas según tu
-              avance en {course.name}.
-            </p>
-          )}
-
-          {tab === 'history' && (
-            <p className="exam-section-intro">
-              Consulta tus exámenes rendidos y sus resultados.
-            </p>
-          )}
-
-          {examsState === 'loading' && (
-            <div className="page-loading" role="status">Cargando exámenes…</div>
-          )}
-          {examsState === 'error' && (
-            <div className="load-error" role="alert">{examsError}</div>
-          )}
-
-          {/* Lista de exámenes */}
-          <div className="exam-card-list">
-            {shownExams.map((exam) => (
-              <ExamCard
-                key={exam.id}
-                exam={exam}
-                courseId={course.id}
-              />
             ))}
           </div>
 
-          {/* Estado vacío */}
-          {examsState === 'ready' && shownExams.length === 0 && (
-            <div className="exam-empty">
-              <BookOpenCheck size={25} />
+          <div id="exam-tab-panel" role="tabpanel" aria-labelledby={`exam-tab-${activeTab.id}`}>
+            <p className="exam-section-intro">{activeTab.intro}</p>
 
-              <strong>
-                {tab === 'history'
-                  ? 'Aún no hay exámenes rendidos'
-                  : 'No tienes exámenes próximos'}
-              </strong>
+            {examsState === 'loading' && (
+              <div className="page-loading" role="status">Cargando exámenes…</div>
+            )}
+            {examsState === 'error' && (
+              <div className="load-error" role="alert">{examsError}</div>
+            )}
 
-              <span>
-                Genera una práctica personal para empezar a estudiar.
-              </span>
+            {/* Lista de exámenes */}
+            <div className="exam-card-list">
+              {shownExams.map((exam) => (
+                <ExamCard key={exam.id} exam={exam} courseId={course.id} />
+              ))}
             </div>
-          )}
+
+            {/* Estado vacío */}
+            {examsState === 'ready' && shownExams.length === 0 && (
+              <div className="exam-empty">
+                <BookOpenCheck size={25} />
+                <strong>{activeTab.empty}</strong>
+                {activeTab.id === 'pending' && (
+                  <span>Genera una práctica personal para empezar a estudiar.</span>
+                )}
+              </div>
+            )}
+          </div>
         </main>
 
         {/* Panel lateral */}

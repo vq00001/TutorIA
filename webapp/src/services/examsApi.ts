@@ -117,20 +117,17 @@ const byPosition = (options: ApiOption[]) =>
   [...options].sort((a, b) => a.position - b.position).map(({ id, text }) => ({ id, text }))
 
 function asSummary(courseId: string, row: ApiExamSummary): ExamSummary {
-  const last = row.lastAttempt
   return {
     id: row.id,
     courseId,
     generationId: row.generationId,
     title: row.title,
     type: row.kind === 'diagnostic' ? 'Diagnóstico' : 'Práctica',
-    topics: [],
-    scheduledAt: row.publishedAt,
+    publishedAt: row.publishedAt,
     durationMinutes: Math.round(row.durationSeconds / 60),
     questionCount: row.questionCount,
-    status: row.status === 'ready' ? 'available' : 'completed',
-    score: last?.scorePercent ?? undefined,
-    lastAttempt: last,
+    availability: row.status,
+    lastAttempt: row.lastAttempt,
   }
 }
 

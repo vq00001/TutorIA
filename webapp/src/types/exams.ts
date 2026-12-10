@@ -1,6 +1,7 @@
 /** Tipos de examen usados por el listado, el generador, la rendición y la revisión. */
 export type ExamQuestionType = 'alternatives' | 'multiple' | 'development' | 'true-false'
-export type ExamStatus = 'upcoming' | 'available' | 'completed'
+/** Disponibilidad del examen: se retira (invalidated) cuando se elimina una de sus fuentes. */
+export type ExamAvailability = 'ready' | 'invalidated'
 export type ExamKind = 'practice' | 'diagnostic'
 export type ExamDifficulty = 'easy' | 'medium' | 'hard'
 export type AttemptStatus = 'in_progress' | 'expired' | 'graded' | 'needs_review' | 'invalidated'
@@ -24,12 +25,10 @@ export interface ExamSummary {
   generationId: string
   title: string
   type: string
-  topics: string[]
-  scheduledAt: string
+  publishedAt: string
   durationMinutes: number
   questionCount: number
-  status: ExamStatus
-  score?: number
+  availability: ExamAvailability
   lastAttempt: AttemptSummary | null
 }
 
