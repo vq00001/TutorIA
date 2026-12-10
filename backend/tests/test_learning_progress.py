@@ -23,6 +23,7 @@ from db.exam_attempts import (
 from db.generations import generation_runs
 from db.learning_catalog import create_concept
 from db.learning_progress import (
+    course_mastery_totals,
     list_concept_attempt_evidence,
     list_concept_mastery,
     list_mastery_evidence,
@@ -78,8 +79,14 @@ def test_progress_reuses_beta_thresholds_and_first_graded_attempt(postgres, prog
         1,
     ]
 
+    # Métrica del curso: dominados sobre el total, por usuario.
+    assert course_mastery_totals(postgres, [course]) == {course: (1, 2)}
+    assert course_mastery_totals(postgres) == {course: (1, 2), other: (0, 1)}
+    assert course_mastery_totals(postgres, []) == {}
+
     _role(postgres, peer)
     assert list_concept_mastery(postgres, course)[0]["level"] == "unknown"
+    assert course_mastery_totals(postgres, [course]) == {course: (0, 2)}
     assert list_mastery_evidence(postgres, course, concept) == []
     assert list_concept_mastery(postgres, other) == []
     _role(postgres, owner)

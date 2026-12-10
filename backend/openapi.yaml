@@ -1186,7 +1186,7 @@ components:
         meta: { $ref: '#/components/schemas/Pagination' }
     CourseData:
       type: object
-      required: [id, name, description, objectives, subject, color, icon, status, myRole, ownerId, rowVersion]
+      required: [id, name, description, objectives, subject, color, icon, status, myRole, ownerId, rowVersion, progress, masteredConcepts, totalConcepts]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
@@ -1199,6 +1199,13 @@ components:
         myRole: { type: string, enum: [coordinator, student] }
         ownerId: { type: [string, 'null'], format: uuid }
         rowVersion: { type: integer, minimum: 1 }
+        progress:
+          type: integer
+          minimum: 0
+          maximum: 100
+          description: Conceptos que el usuario actual domina sobre el total del curso, en porcentaje entero.
+        masteredConcepts: { type: integer, minimum: 0 }
+        totalConcepts: { type: integer, minimum: 0 }
         members:
           type: [array, 'null']
           items: { $ref: '#/components/schemas/CourseMember' }

@@ -17,6 +17,7 @@ from ...db.courses import (
     page_member_courses,
     update_course,
 )
+from ...db.learning_progress import course_mastery_totals, mastery_percent
 from .dependencies import AuthenticatedConnection, ErrorResponse, error_response
 
 router = APIRouter(tags=["Courses"])
@@ -65,6 +66,10 @@ class CourseData(BaseModel):
     myRole: Literal["coordinator", "student"]
     ownerId: UUID | None
     rowVersion: int
+    # Conceptos dominados por el usuario sobre el total del curso (0–100).
+    progress: int = 0
+    masteredConcepts: int = 0
+    totalConcepts: int = 0
     members: list[CourseMember] | None = None
 
 
@@ -87,7 +92,8 @@ class CourseMembersResponse(BaseModel):
     data: list[CourseMember]
 
 
-def _course_data(row, members=None) -> CourseData:
+def _course_data(row, members=None, mastery: tuple[int, int] = (0, 0)) -> CourseData:
+    mastered, total = mastery
     return CourseData(
         id=row.id,
         name=row.name,
@@ -100,6 +106,9 @@ def _course_data(row, members=None) -> CourseData:
         myRole=row.my_role,
         ownerId=row.created_by,
         rowVersion=row.row_version,
+        progress=mastery_percent(mastered, total),
+        masteredConcepts=mastered,
+        totalConcepts=total,
         members=members,
     )
 
@@ -133,8 +142,9 @@ def courses_index(
     pageSize: Annotated[int, Query(ge=1, le=100)] = 20,
 ) -> CourseListResponse:
     rows, total = page_member_courses(connection, page=page, page_size=pageSize)
+    mastery = course_mastery_totals(connection, [row.id for row in rows])
     return CourseListResponse(
-        data=[_course_data(row) for row in rows],
+        data=[_course_data(row, mastery=mastery.get(row.id, (0, 0))) for row in rows],
         meta=CoursePage(page=page, pageSize=pageSize, total=total),
     )
 
@@ -174,7 +184,8 @@ def courses_detail(
     row = get_member_course(connection, courseId)
     if row is None:
         return _course_not_found()
-    return CourseResponse(data=_course_data(row, _members(connection, courseId)))
+    mastery = course_mastery_totals(connection, [courseId]).get(courseId, (0, 0))
+    return CourseResponse(data=_course_data(row, _members(connection, courseId), mastery))
 
 
 @router.get(
@@ -242,5 +253,9 @@ def courses_update(
     if not updated:
         return error_response(409, "COURSE_VERSION_CONFLICT", "La versión de la clase cambió.")
     return CourseResponse(
-        data=_course_data(get_member_course(connection, courseId), _members(connection, courseId))
+        data=_course_data(
+            get_member_course(connection, courseId),
+            _members(connection, courseId),
+            course_mastery_totals(connection, [courseId]).get(courseId, (0, 0)),
+        )
     )

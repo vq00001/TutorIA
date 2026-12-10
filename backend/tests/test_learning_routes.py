@@ -54,6 +54,12 @@ def test_learning_graph_progress_and_private_goals(postgres, monkeypatch):
     progress = client.get(base + "/progress", headers=peer).json()["data"]
     assert {row["conceptId"] for row in progress} == {a, b}
     assert all(row["evidenceCount"] == 0 for row in progress)
+    detail = client.get(base, headers=peer).json()["data"]
+    assert (detail["progress"], detail["masteredConcepts"], detail["totalConcepts"]) == (0, 0, 2)
+    (listed,) = client.get("/api/v1/courses", headers=peer).json()["data"]
+    assert (listed["progress"], listed["totalConcepts"]) == (0, 2)
+    summary = client.get("/api/v1/dashboard/summary", headers=peer).json()["data"]
+    assert summary["masteredConcepts"] == 0
 
     personalized = client.get(base + "/knowledge-graph/personalized", headers=peer)
     assert personalized.status_code == 200

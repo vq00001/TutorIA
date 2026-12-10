@@ -194,6 +194,67 @@ def list_recent_submitted_exams(
     return list(conn.execute(statement).mappings())
 
 
+def _beta_level(evidence):
+    """Puntaje y nivel beta_v1 a partir de un subquery con count, positive y negative."""
+    alpha = 1 + sa.func.coalesce(evidence.c.positive, 0)
+    beta = 1 + sa.func.coalesce(evidence.c.negative, 0)
+    level = sa.case(
+        (evidence.c.count.is_(None), "unknown"),
+        (sa.and_(evidence.c.count >= 3, alpha >= Decimal("0.8") * (alpha + beta)), "mastered"),
+        (alpha < Decimal("0.6") * (alpha + beta), "reinforce"),
+        else_="developing",
+    )
+    return alpha, beta, alpha / (alpha + beta), level
+
+
+def course_mastery_totals(
+    conn: Connection, course_ids: list[UUID] | None = None
+) -> dict[UUID, tuple[int, int]]:
+    """Conceptos dominados y totales por curso para el usuario actual.
+
+    Sin course_ids considera todos los cursos visibles (RLS limita los conceptos a
+    los cursos de los que el usuario es miembro).
+    """
+    if course_ids is not None and not course_ids:
+        return {}
+    event_filter = [
+        mastery_events.c.user_id == sa.func.app.course_actor(),
+        mastery_events.c.algorithm_version == "beta_v1",
+    ]
+    concept_filter = []
+    if course_ids is not None:
+        event_filter.append(mastery_events.c.course_id.in_(course_ids))
+        concept_filter.append(concepts.c.course_id.in_(course_ids))
+    evidence = (
+        sa.select(
+            mastery_events.c.concept_id,
+            sa.func.count().label("count"),
+            sa.func.sum(mastery_events.c.weight * mastery_events.c.value).label("positive"),
+            sa.func.sum(mastery_events.c.weight * (1 - mastery_events.c.value)).label("negative"),
+        )
+        .where(*event_filter)
+        .group_by(mastery_events.c.concept_id)
+        .subquery()
+    )
+    *_, level = _beta_level(evidence)
+    rows = conn.execute(
+        sa.select(
+            concepts.c.course_id,
+            sa.func.count().filter(level == "mastered").label("mastered"),
+            sa.func.count().label("total"),
+        )
+        .outerjoin(evidence, evidence.c.concept_id == concepts.c.id)
+        .where(*concept_filter)
+        .group_by(concepts.c.course_id)
+    )
+    return {row.course_id: (row.mastered, row.total) for row in rows}
+
+
+def mastery_percent(mastered: int, total: int) -> int:
+    """Métrica del curso: dominados sobre el total, en porcentaje entero."""
+    return round(mastered * 100 / total) if total else 0
+
+
 def concept_mastery_statement(course_id: UUID):
     evidence = (
         sa.select(
@@ -213,15 +274,7 @@ def concept_mastery_statement(course_id: UUID):
         .group_by(mastery_events.c.concept_id)
         .subquery()
     )
-    alpha = 1 + sa.func.coalesce(evidence.c.positive, 0)
-    beta = 1 + sa.func.coalesce(evidence.c.negative, 0)
-    score = alpha / (alpha + beta)
-    level = sa.case(
-        (evidence.c.count.is_(None), "unknown"),
-        (sa.and_(evidence.c.count >= 3, alpha >= Decimal("0.8") * (alpha + beta)), "mastered"),
-        (alpha < Decimal("0.6") * (alpha + beta), "reinforce"),
-        else_="developing",
-    )
+    alpha, beta, score, level = _beta_level(evidence)
     return (
         sa.select(
             concepts.c.id.label("concept_id"),
