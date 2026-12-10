@@ -230,6 +230,13 @@ def get_exam_attempt(conn: Connection, course_id: UUID, attempt_id: UUID) -> Row
     return conn.execute(statement).mappings().one_or_none()
 
 
+def list_attempt_solutions(conn: Connection, course_id: UUID, attempt_id: UUID) -> list[RowMapping]:
+    """Devuelve las soluciones de un intento entregado; falla si sigue abierto."""
+    statement = sa.text("SELECT * FROM app.attempt_solutions(:course_id, :attempt_id)")
+    params = {"course_id": course_id, "attempt_id": attempt_id}
+    return list(conn.execute(statement, params).mappings())
+
+
 def list_attempt_answers(
     conn: Connection,
     course_id: UUID,
@@ -283,6 +290,7 @@ def install_exam_attempts(conn: Connection) -> None:
     _install_attempt_access(conn)
     _install_attempt_writes(conn)
     _install_development_review(conn)
+    _install_attempt_solutions(conn)
     _install_attempt_invalidation(conn)
 
 
@@ -554,6 +562,75 @@ def _install_development_review(conn: Connection) -> None:
         $$"""
     )
     signature = "app.review_development_answer(uuid, uuid, uuid, numeric, text)"
+    conn.exec_driver_sql(f"REVOKE ALL ON FUNCTION {signature} FROM PUBLIC")
+    conn.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {signature} TO tutoria_api")
+
+
+def _install_attempt_solutions(conn: Connection) -> None:
+    # Única vía de lectura de question_keys/correct_options para la API: exige un
+    # intento propio ya entregado, así ninguna solución se consulta durante la rendición.
+    conn.exec_driver_sql(
+        """CREATE OR REPLACE FUNCTION app.attempt_solutions(cid uuid, aid uuid)
+        RETURNS TABLE (
+            question_id uuid,
+            correct_option_ids uuid[],
+            explanation text,
+            expected_answer text,
+            rubric jsonb,
+            sources jsonb
+        )
+        LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+        AS $$
+        DECLARE
+            eid uuid;
+            attempt_status text;
+        BEGIN
+            IF NOT app.has_course_role(cid, ARRAY['student', 'coordinator']) THEN
+                RAISE EXCEPTION 'NOT_AUTHORIZED' USING ERRCODE = '42501';
+            END IF;
+            SELECT a.exam_id, a.status INTO eid, attempt_status FROM app.exam_attempts AS a
+            JOIN app.exams AS e ON e.id = a.exam_id
+            JOIN app.generation_runs AS g ON g.id = e.generation_id
+            WHERE a.id = aid AND g.course_id = cid AND g.user_id = app.course_actor()
+              AND e.status = 'ready';
+            IF NOT FOUND THEN
+                RAISE EXCEPTION 'NOT_AUTHORIZED' USING ERRCODE = '42501';
+            END IF;
+            IF attempt_status NOT IN ('needs_review', 'graded') THEN
+                RAISE EXCEPTION 'ATTEMPT_NOT_SUBMITTED' USING ERRCODE = '23514';
+            END IF;
+            RETURN QUERY
+            SELECT q.id,
+                coalesce(
+                    (SELECT array_agg(k.option_id ORDER BY o.position)
+                     FROM app.correct_options AS k
+                     JOIN app.question_options AS o ON o.id = k.option_id
+                     WHERE k.question_id = q.id),
+                    ARRAY[]::uuid[]
+                ),
+                key.explanation, key.expected_answer, key.rubric,
+                coalesce(
+                    (SELECT jsonb_agg(jsonb_build_object('documentId', doc.id, 'title', doc.title)
+                                      ORDER BY doc.first_ordinal)
+                     FROM (
+                        SELECT d.id, d.title, min(qs.ordinal) AS first_ordinal
+                        FROM app.question_sources AS qs
+                        JOIN app.generation_sources AS s
+                          ON s.request_id = qs.request_id AND s.rank = qs.source_rank
+                        JOIN app.documents AS d ON d.id = s.document_id
+                        WHERE qs.question_id = q.id AND d.course_id = cid AND d.status = 'active'
+                        GROUP BY d.id, d.title
+                     ) AS doc),
+                    '[]'::jsonb
+                )
+            FROM app.questions AS q
+            JOIN app.question_keys AS key ON key.question_id = q.id
+            WHERE q.exam_id = eid
+            ORDER BY q.position;
+        END
+        $$"""
+    )
+    signature = "app.attempt_solutions(uuid, uuid)"
     conn.exec_driver_sql(f"REVOKE ALL ON FUNCTION {signature} FROM PUBLIC")
     conn.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {signature} TO tutoria_api")
 

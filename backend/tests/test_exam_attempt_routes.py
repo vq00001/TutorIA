@@ -37,6 +37,11 @@ def test_attempt_routes_start_submit_and_return_private_result(postgres, monkeyp
     assert [item["id"] for item in history] == [attempt["id"]]
     assert "answers" not in history[0]
 
+    # Ninguna solución es consultable mientras el intento sigue abierto.
+    early = client.get(path + "/review", headers=headers)
+    assert early.status_code == 409
+    assert early.json()["error"] == "ATTEMPT_NOT_SUBMITTED"
+
     invalid = {"answers": [{"questionId": str(uuid4())}]}
     assert client.post(path + "/submissions", json=invalid, headers=headers).status_code == 422
     payload = {
@@ -60,8 +65,20 @@ def test_attempt_routes_start_submit_and_return_private_result(postgres, monkeyp
         client.post(path + "/submissions", json=payload, headers=headers).json() == submitted.json()
     )
 
+    review_page = client.get(path + "/review", headers=headers)
+    assert review_page.status_code == 200
+    reviewed_choice, reviewed_text = review_page.json()["data"]["questions"]
+    assert reviewed_choice["correctOptionIds"] == [first.options[0]["id"], first.options[2]["id"]]
+    assert reviewed_choice["explanation"] == MULTIPLE.explanation
+    assert reviewed_choice["answer"]["points"] == 2.5
+    assert reviewed_text["expectedAnswer"] == DEVELOPMENT.expected_answer
+    assert reviewed_text["rubric"] == DEVELOPMENT.rubric
+    assert reviewed_text["correctOptionIds"] == []
+    assert reviewed_text["answer"]["gradeStatus"] == "needs_review"
+
     private = {"Authorization": f"Bearer {outsider_token}"}
     assert client.get(path, headers=private).status_code == 404
+    assert client.get(path + "/review", headers=private).status_code == 404
     assert client.get(collection, headers=private).status_code == 404
     assert client.post(path + "/submissions", json=payload, headers=private).status_code == 404
     wrong_exam = path.replace(str(exam), str(uuid4()))

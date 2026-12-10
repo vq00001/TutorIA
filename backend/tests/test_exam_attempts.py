@@ -14,6 +14,7 @@ from db.exam_attempts import (
     get_exam_attempt,
     grades,
     list_attempt_answers,
+    list_attempt_solutions,
     list_exam_attempts,
     review_development_answer,
     start_exam_attempt,
@@ -163,6 +164,41 @@ def test_expiration_and_owner_access(postgres, attempt_context):
     assert get_exam_attempt(postgres, course, attempt)["status"] == "expired"
     assert list_attempt_answers(postgres, course, attempt) == []
     assert start_exam_attempt(postgres, course, exam) != attempt
+
+
+def test_solutions_require_a_submitted_attempt_of_the_owner(postgres, attempt_context):
+    owner, peer, course, _ = attempt_context
+    generation, exam, (question,) = _exam(postgres, course, [ALTERNATIVES])
+    attempt = start_exam_attempt(postgres, course, exam)
+    with pytest.raises(IntegrityError, match="ATTEMPT_NOT_SUBMITTED"), postgres.begin_nested():
+        list_attempt_solutions(postgres, course, attempt)
+    with pytest.raises(ProgrammingError, match="permission denied"), postgres.begin_nested():
+        postgres.exec_driver_sql("SELECT * FROM app.question_keys")
+    with pytest.raises(ProgrammingError, match="permission denied"), postgres.begin_nested():
+        postgres.exec_driver_sql("SELECT * FROM app.correct_options")
+
+    _, correct, _ = _options(question)
+    submit_exam_attempt(postgres, course, attempt, [ExamAnswer(question["id"], [])])
+    (solution,) = list_attempt_solutions(postgres, course, attempt)
+    assert solution["question_id"] == question["id"]
+    assert [str(option) for option in solution["correct_option_ids"]] == [correct]
+    assert solution["explanation"] == ALTERNATIVES.explanation
+    assert solution["sources"] == []
+
+    _role(postgres, peer)
+    with pytest.raises(ProgrammingError, match="NOT_AUTHORIZED"), postgres.begin_nested():
+        list_attempt_solutions(postgres, course, attempt)
+
+    _role(postgres, owner)
+    postgres.exec_driver_sql("RESET ROLE")
+    postgres.execute(
+        update(generation_runs)
+        .where(generation_runs.c.id == generation)
+        .values(status="invalidated")
+    )
+    _role(postgres, owner)
+    with pytest.raises(ProgrammingError, match="NOT_AUTHORIZED"), postgres.begin_nested():
+        list_attempt_solutions(postgres, course, attempt)
 
 
 def test_exam_invalidation_removes_answers_and_score(postgres, attempt_context):

@@ -14,12 +14,13 @@ from ...db.exam_attempts import (
     ExamAnswer,
     get_exam_attempt,
     list_attempt_answers,
+    list_attempt_solutions,
     list_exam_attempts,
     review_development_answer,
     start_exam_attempt,
     submit_exam_attempt,
 )
-from ...db.exams import get_exam
+from ...db.exams import get_exam, list_exam_questions
 from .dependencies import AuthenticatedConnection, ErrorResponse, error_response
 
 router = APIRouter(prefix="/courses/{courseId}/exams/{examId}/attempts", tags=["Exams"])
@@ -92,6 +93,42 @@ class AttemptResponse(BaseModel):
 
 class AttemptListResponse(BaseModel):
     data: list[AttemptSummary]
+
+
+class ReviewOption(BaseModel):
+    id: UUID
+    position: int
+    text: str
+
+
+class QuestionSource(BaseModel):
+    documentId: UUID
+    title: str
+
+
+class ReviewedQuestion(BaseModel):
+    questionId: UUID
+    position: int
+    kind: Literal["alternatives", "multiple", "development", "true_false"]
+    prompt: str
+    maxPoints: float
+    conceptId: UUID | None
+    conceptLabel: str | None
+    options: list[ReviewOption]
+    correctOptionIds: list[UUID]
+    explanation: str
+    expectedAnswer: str | None
+    rubric: dict | None
+    sources: list[QuestionSource]
+    answer: AnswerResult
+
+
+class AttemptReview(AttemptSummary):
+    questions: list[ReviewedQuestion]
+
+
+class AttemptReviewResponse(BaseModel):
+    data: AttemptReview
 
 
 def score(value: Decimal | None) -> float | None:
@@ -206,6 +243,62 @@ def attempts_detail(
 ) -> AttemptResponse | JSONResponse:
     row = _read_attempt(connection, courseId, examId, attemptId)
     return _result(connection, courseId, row) if row is not None else _not_found()
+
+
+@router.get(
+    "/{attemptId}/review",
+    response_model=AttemptReviewResponse,
+    responses={**_ERRORS, 409: {"model": ErrorResponse}},
+)
+def attempts_review(
+    courseId: UUID,
+    examId: UUID,
+    attemptId: UUID,
+    connection: AuthenticatedConnection,
+) -> AttemptReviewResponse | JSONResponse:
+    row = _read_attempt(connection, courseId, examId, attemptId)
+    if row is None:
+        return _not_found()
+    summary = attempt_summary(row)
+    if summary.status == "invalidated":
+        return error_response(409, "EXAM_UNAVAILABLE", "El examen ya no está disponible.")
+    if summary.status not in ("graded", "needs_review"):
+        return error_response(409, "ATTEMPT_NOT_SUBMITTED", "El intento aún no se ha entregado.")
+    try:
+        with connection.begin_nested():
+            solutions = {
+                item.question_id: item
+                for item in list_attempt_solutions(connection, courseId, attemptId)
+            }
+    except DBAPIError as exc:
+        if getattr(exc.orig, "sqlstate", None) == "42501":
+            return error_response(409, "EXAM_UNAVAILABLE", "El examen ya no está disponible.")
+        raise
+    answers = {
+        item.question_id: answer_result(item)
+        for item in list_attempt_answers(connection, courseId, attemptId)
+    }
+    questions = [
+        ReviewedQuestion(
+            questionId=item.id,
+            position=item.position,
+            kind=item.kind,
+            prompt=item.prompt,
+            maxPoints=float(item.max_points),
+            conceptId=item.concept_id,
+            conceptLabel=item.concept_label,
+            options=item.options,
+            correctOptionIds=solutions[item.id].correct_option_ids,
+            explanation=solutions[item.id].explanation,
+            expectedAnswer=solutions[item.id].expected_answer,
+            rubric=solutions[item.id].rubric,
+            sources=solutions[item.id].sources,
+            answer=answers[item.id],
+        )
+        for item in list_exam_questions(connection, courseId, examId)
+        if item.id in solutions and item.id in answers
+    ]
+    return AttemptReviewResponse(data=AttemptReview(**summary.model_dump(), questions=questions))
 
 
 @router.post("/{attemptId}/submissions", response_model=AttemptResponse, responses=_WRITE_ERRORS)
