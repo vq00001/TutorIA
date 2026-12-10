@@ -13,6 +13,7 @@ from backend.api.routes import dependencies
 from backend.db.sessions import issue_session
 from db.exam_attempts import (
     ExamAnswer,
+    get_exam_attempt,
     list_attempt_answers,
     review_development_answer,
     start_exam_attempt,
@@ -209,3 +210,24 @@ def test_concept_evidence_groups_attempts_and_flags_mastery_source(
     missing = f"/api/v1/courses/{course}/progress/concepts/{uuid4()}/evidence"
     assert client.get(missing, headers=headers).status_code == 404
     assert client.get(endpoint + "?limit=0", headers=headers).status_code == 422
+
+
+def test_blank_development_answers_are_not_mastery_evidence(postgres, progress_context):
+    _, _, course, _ = progress_context
+    concept = create_concept(postgres, course, label="Ecuaciones")
+    _, exam, (choice, written) = _exam(
+        postgres,
+        course,
+        [replace(ALTERNATIVES, concept_id=concept), replace(DEVELOPMENT, concept_id=concept)],
+    )
+    attempt = start_exam_attempt(postgres, course, exam)
+    correct = choice["options"][1]["id"]
+    submit_exam_attempt(
+        postgres,
+        course,
+        attempt,
+        [ExamAnswer(choice["id"], [correct]), ExamAnswer(written["id"], [], "  ")],
+    )
+    # El desarrollo en blanco vale 0 puntos en el examen, pero no baja el dominio.
+    assert get_exam_attempt(postgres, course, attempt)["status"] == "graded"
+    assert [event["value"] for event in list_mastery_evidence(postgres, course, concept)] == [1]

@@ -250,7 +250,9 @@ def install_learning_progress(conn: Connection) -> None:
             JOIN app.exams AS e ON e.id = a.exam_id
             JOIN app.generation_runs AS r ON r.id = e.generation_id
             JOIN app.concepts AS c ON c.course_id = r.course_id AND c.id = q.concept_id
+            -- Desarrollo nunca es evidencia: ni autoevaluado ni en blanco (0 determinista).
             WHERE a.attempt_id = NEW.id AND g.status = 'accepted' AND g.method = 'deterministic'
+              AND q.kind <> 'development'
             ON CONFLICT (grade_id) DO NOTHING;
             RETURN NULL;
         END
