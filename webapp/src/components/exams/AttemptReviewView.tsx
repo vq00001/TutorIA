@@ -1,0 +1,323 @@
+import { useCallback, useEffect, useState } from 'react'
+import type { FormEvent } from 'react'
+import { ArrowLeft, Check, CircleAlert, FileText, RotateCcw, X } from 'lucide-react'
+import { Link } from 'react-router-dom'
+
+import {
+  answerOutcome,
+  pendingSelfAssessments,
+  rubricCriteria,
+  type AnswerOutcome,
+} from '../../features/exams/examReview'
+import { loadAttemptReview, selfAssessAnswer } from '../../services/examsApi'
+import type { AttemptReview, ReviewedQuestion } from '../../types/exams'
+
+const OUTCOME_LABEL: Record<AnswerOutcome, string> = {
+  correct: 'Correcta',
+  incorrect: 'Incorrecta',
+  partial: 'Puntaje parcial',
+  unanswered: 'Sin responder',
+  pending: 'Pendiente de autoevaluación',
+}
+
+const formatPoints = (value: number) =>
+  Number.isInteger(value) ? String(value) : value.toFixed(2).replace(/\.?0+$/, '')
+
+/** Resultado de un intento entregado: puntaje, soluciones y autoevaluación del desarrollo. */
+export function AttemptReviewView({
+  courseId,
+  examId,
+  attemptId,
+  title,
+  canRetry,
+  backTo,
+  onRetry,
+}: {
+  courseId: string
+  examId: string
+  attemptId: string
+  title: string
+  canRetry: boolean
+  backTo: string
+  onRetry: () => void
+}) {
+  const [review, setReview] = useState<AttemptReview | null>(null)
+  const [error, setError] = useState('')
+
+  const refresh = useCallback(
+    (signal?: AbortSignal) =>
+      loadAttemptReview(courseId, examId, attemptId, signal)
+        .then((loaded) => {
+          setReview(loaded)
+          setError('')
+        })
+        .catch((cause: unknown) => {
+          if (signal?.aborted) return
+          setError(cause instanceof Error ? cause.message : 'No se pudo cargar la revisión.')
+        }),
+    [courseId, examId, attemptId],
+  )
+
+  useEffect(() => {
+    const controller = new AbortController()
+    void refresh(controller.signal)
+    return () => controller.abort()
+  }, [refresh])
+
+  if (error && !review) {
+    return (
+      <div className="load-error" role="alert">
+        {error} <Link to={backTo}>Volver a exámenes</Link>
+      </div>
+    )
+  }
+  if (!review) return <div className="page-loading">Cargando revisión…</div>
+
+  const pending = pendingSelfAssessments(review)
+  return (
+    <section className="take-exam-page exam-review-page">
+      <header className="take-exam-header">
+        <div className="take-exam-title">
+          <Link to={backTo} aria-label="Volver a exámenes">
+            <ArrowLeft size={16} />
+          </Link>
+          <h1>{title}</h1>
+        </div>
+        {canRetry && (
+          <button className="secondary-button" onClick={onRetry}>
+            <RotateCcw size={14} /> Nuevo intento
+          </button>
+        )}
+      </header>
+
+      <section className="exam-result-summary" aria-live="polite">
+        <div className="exam-result-score">
+          <span>Puntaje</span>
+          <strong>{review.scorePercent !== null ? `${review.scorePercent}%` : '—'}</strong>
+          <small>Intento {review.attemptNo}</small>
+        </div>
+        <div className="exam-result-notes">
+          {pending > 0 ? (
+            <p className="exam-result-pending">
+              <CircleAlert size={15} aria-hidden="true" /> Autoevalúa {pending} respuesta
+              {pending === 1 ? '' : 's'} de desarrollo para obtener tu puntaje final.
+            </p>
+          ) : (
+            <p>
+              <Check size={15} aria-hidden="true" /> Examen calificado.
+            </p>
+          )}
+          <p>
+            El puntaje incluye tu autoevaluación del desarrollo. Tu progreso por concepto solo
+            considera las preguntas de corrección automática
+            {review.attemptNo > 1
+              ? ' y el primer intento de cada examen, así que este reintento no lo modifica.'
+              : '.'}
+          </p>
+          {error && (
+            <p className="exam-hint exam-error" role="alert">
+              {error}
+            </p>
+          )}
+        </div>
+      </section>
+
+      <ol className="exam-review-list">
+        {review.questions.map((question) => (
+          <li key={question.questionId}>
+            <ReviewedQuestionCard
+              question={question}
+              onSelfAssess={async (input) => {
+                await selfAssessAnswer(
+                  courseId,
+                  examId,
+                  attemptId,
+                  question.answer.answerId,
+                  input,
+                )
+                await refresh()
+              }}
+            />
+          </li>
+        ))}
+      </ol>
+    </section>
+  )
+}
+
+function ReviewedQuestionCard({
+  question,
+  onSelfAssess,
+}: {
+  question: ReviewedQuestion
+  onSelfAssess: (input: { points: number; feedback: string }) => Promise<void>
+}) {
+  const outcome = answerOutcome(question)
+  const { answer } = question
+  const selected = new Set(answer.selectedOptionIds)
+  const correct = new Set(question.correctOptionIds)
+  const criteria = rubricCriteria(question.rubric)
+
+  return (
+    <article className={`exam-review-question outcome-${outcome}`}>
+      <div className="question-kicker">
+        <span>Pregunta {question.position}</span>
+        <span className={`review-outcome outcome-${outcome}`}>
+          {outcome === 'correct' ? (
+            <Check size={13} aria-hidden="true" />
+          ) : outcome === 'incorrect' ? (
+            <X size={13} aria-hidden="true" />
+          ) : null}
+          {OUTCOME_LABEL[outcome]}
+          {answer.points !== null &&
+            ` · ${formatPoints(answer.points)}/${formatPoints(question.maxPoints)} pts`}
+        </span>
+      </div>
+      {question.topic && <span className="question-topic">{question.topic}</span>}
+      <h2>{question.prompt}</h2>
+
+      {question.type === 'development' ? (
+        <div className="review-development">
+          <div>
+            <h3>Tu respuesta</h3>
+            <p className="review-text">{answer.textAnswer?.trim() || 'Sin respuesta.'}</p>
+          </div>
+          {question.expectedAnswer && (
+            <div>
+              <h3>Respuesta esperada</h3>
+              <p className="review-text">{question.expectedAnswer}</p>
+            </div>
+          )}
+          {criteria.length > 0 && (
+            <div>
+              <h3>Rúbrica</h3>
+              <ul className="review-rubric">
+                {criteria.map((criterion, index) => (
+                  <li key={`${criterion.name}-${index}`}>
+                    <strong>{criterion.name}</strong>
+                    {criterion.points !== undefined && <span> ({criterion.points} pts)</span>}
+                    {criterion.description && <p>{criterion.description}</p>}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {answer.gradeStatus === 'needs_review' ? (
+            <SelfAssessmentForm maxPoints={question.maxPoints} onSubmit={onSelfAssess} />
+          ) : (
+            answer.gradeMethod === 'manual' &&
+            answer.feedback && (
+              <div>
+                <h3>Tu autoevaluación</h3>
+                <p className="review-text">{answer.feedback}</p>
+              </div>
+            )
+          )}
+        </div>
+      ) : (
+        <ul className="review-options" aria-label="Opciones">
+          {question.options.map((option) => {
+            const isSelected = selected.has(option.id)
+            const isCorrect = correct.has(option.id)
+            return (
+              <li
+                key={option.id}
+                className={`review-option ${isCorrect ? 'is-correct' : ''} ${
+                  isSelected && !isCorrect ? 'is-wrong' : ''
+                }`}
+              >
+                <span className="review-option-mark" aria-hidden="true">
+                  {isCorrect ? <Check size={13} /> : isSelected ? <X size={13} /> : null}
+                </span>
+                <span>{option.text}</span>
+                <span className="review-option-tags">
+                  {isSelected && <em>Tu respuesta</em>}
+                  {isCorrect && <em>Correcta</em>}
+                </span>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+
+      <div className="answer-feedback">
+        <strong>Explicación</strong>
+        <p>{question.explanation}</p>
+      </div>
+
+      {question.sources.length > 0 && (
+        <p className="review-sources">
+          <FileText size={13} aria-hidden="true" /> Fuentes:{' '}
+          {question.sources.map((source) => source.title).join(' · ')}
+        </p>
+      )}
+    </article>
+  )
+}
+
+function SelfAssessmentForm({
+  maxPoints,
+  onSubmit,
+}: {
+  maxPoints: number
+  onSubmit: (input: { points: number; feedback: string }) => Promise<void>
+}) {
+  const [points, setPoints] = useState('')
+  const [feedback, setFeedback] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const value = Number(points)
+  const validPoints = points !== '' && Number.isFinite(value) && value >= 0 && value <= maxPoints
+  const valid = validPoints && feedback.trim().length > 0
+
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault()
+    if (!valid || saving) return
+    setSaving(true)
+    setError('')
+    try {
+      await onSubmit({ points: Math.round(value * 100) / 100, feedback: feedback.trim() })
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'No se pudo guardar la autoevaluación.')
+      setSaving(false)
+    }
+  }
+
+  return (
+    <form className="self-assessment" onSubmit={handleSubmit}>
+      <h3>Autoevalúa tu respuesta</h3>
+      <p>Compárala con la respuesta esperada y la rúbrica, y asígnate un puntaje.</p>
+      <label className="exam-field">
+        Puntaje (0 a {formatPoints(maxPoints)})
+        <input
+          type="number"
+          min="0"
+          max={maxPoints}
+          step="0.25"
+          value={points}
+          onChange={(event) => setPoints(event.target.value)}
+          aria-invalid={points !== '' && !validPoints}
+          required
+        />
+      </label>
+      <label className="exam-field">
+        ¿Qué cubriste y qué te faltó?
+        <textarea
+          value={feedback}
+          onChange={(event) => setFeedback(event.target.value)}
+          maxLength={10000}
+          rows={3}
+          required
+        />
+      </label>
+      {error && (
+        <p className="exam-hint exam-error" role="alert">
+          {error}
+        </p>
+      )}
+      <button className="primary-button" type="submit" disabled={!valid || saving}>
+        {saving ? 'Guardando…' : 'Guardar autoevaluación'}
+      </button>
+    </form>
+  )
+}

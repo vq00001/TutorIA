@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { ArrowLeft, Bookmark, Check, Clock3, Flag, Send } from 'lucide-react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 
+import { AttemptReviewView } from '../components/exams/AttemptReviewView'
 import { useAppData } from '../contexts/AppDataContext'
 import {
   AUTO_SUBMIT_MARGIN_SECONDS,
@@ -129,6 +130,7 @@ function AttemptSession({ courseId, examId, attemptId, backTo }: SessionProps) {
   }
   if (!exam || !attempt) return <div className="page-loading">Cargando examen…</div>
 
+  const retry = () => navigate(`/cursos/${courseId}/examen/${exam.id}`)
   if (attempt.status === 'in_progress') {
     return (
       <ExamRunner
@@ -140,14 +142,20 @@ function AttemptSession({ courseId, examId, attemptId, backTo }: SessionProps) {
       />
     )
   }
-  return (
-    <AttemptOutcome
-      exam={exam}
-      attempt={attempt}
-      backTo={backTo}
-      onRetry={() => navigate(`/cursos/${courseId}/examen/${exam.id}`, { replace: true })}
-    />
-  )
+  if ((attempt.status === 'graded' || attempt.status === 'needs_review') && exam.status === 'ready') {
+    return (
+      <AttemptReviewView
+        courseId={courseId}
+        examId={exam.id}
+        attemptId={attempt.id}
+        title={exam.title}
+        canRetry
+        backTo={backTo}
+        onRetry={retry}
+      />
+    )
+  }
+  return <AttemptOutcome exam={exam} attempt={attempt} backTo={backTo} onRetry={retry} />
 }
 
 /** Estado de un intento que ya no se puede rendir. */
