@@ -21,6 +21,8 @@
 !utilities/**
 !workers/
 !workers/**
+!ai_gateway/
+!ai_gateway/config.yaml
 !tests/
 !tests/**
 **/__pycache__/
