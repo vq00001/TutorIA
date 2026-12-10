@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ArrowLeft, RefreshCw } from 'lucide-react'
+import { ArrowLeft, RefreshCw, X } from 'lucide-react'
 import { Link, useParams } from 'react-router-dom'
 
 import { MaterialDropzone } from '../components/materials/MaterialDropzone'
@@ -37,6 +37,7 @@ export function MaterialsPage() {
   const [generatedError, setGeneratedError] = useState('')
   const [selectedGenerated, setSelectedGenerated] = useState<GeneratedMaterial | null>(null)
   const [generatedLoading, setGeneratedLoading] = useState(false)
+  const [activeTab, setActiveTab] = useState<'files' | 'generated'>('files')
 
   const course = courses.find((item) => item.id === courseId)
   const materials = course ? materialsByCourse[course.id] ?? [] : []
@@ -101,6 +102,15 @@ export function MaterialsPage() {
       setGeneratedLoading(false)
     }
   }
+
+  useEffect(() => {
+    if (!selectedGenerated) return
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === 'Escape') setSelectedGenerated(null)
+    }
+    window.addEventListener('keydown', closeOnEscape)
+    return () => window.removeEventListener('keydown', closeOnEscape)
+  }, [selectedGenerated])
 
   useEffect(() => {
     if (!activeCourseId || !hasPendingMaterials || refreshing || busy || refreshError) {
@@ -258,6 +268,16 @@ export function MaterialsPage() {
 
       <div className="materials-layout">
         <main>
+          <div className="materials-tabs" role="tablist" aria-label="Tipo de material">
+            <button type="button" role="tab" aria-selected={activeTab === 'files'} className={activeTab === 'files' ? 'materials-tab materials-tab-active' : 'materials-tab'} onClick={() => setActiveTab('files')}>
+              Archivos agregados <span>{materials.length}</span>
+            </button>
+            <button type="button" role="tab" aria-selected={activeTab === 'generated'} className={activeTab === 'generated' ? 'materials-tab materials-tab-active' : 'materials-tab'} onClick={() => setActiveTab('generated')}>
+              Materiales generados <span>{generatedMaterials.length}</span>
+            </button>
+          </div>
+
+          {activeTab === 'files' && <>
           {canUpload ? (
             <MaterialDropzone
               disabled={busy}
@@ -280,7 +300,7 @@ export function MaterialsPage() {
             </p>
           )}
 
-          <section className="uploaded-section">
+          <section className="uploaded-section" role="tabpanel">
             <div className="section-title-row">
               <div>
                 <h2>
@@ -304,11 +324,9 @@ export function MaterialsPage() {
                 uploaderLabel(course?.members ?? [], profile?.id, material.uploadedById)}
             />
           </section>
+          </>}
 
-          <section className="uploaded-section">
-            <div className="section-title-row">
-              <div><h2>Materiales generados <span>{generatedMaterials.length}</span></h2></div>
-            </div>
+          {activeTab === 'generated' && <section className="uploaded-section" role="tabpanel">
             {generatedError && <p className="upload-notice" role="alert">{generatedError}</p>}
             {generatedLoading && <p role="status">Cargando material…</p>}
             {!generatedMaterials.length && !generatedError && <p className="empty-materials">Aún no hay materiales generados para este curso.</p>}
@@ -321,13 +339,7 @@ export function MaterialsPage() {
                 </article>
               ))}
             </div>}
-            {selectedGenerated && <article className="no-course-card" aria-live="polite">
-              <h3>{selectedGenerated.title}</h3>
-              {typeof selectedGenerated.content.content_markdown === 'string'
-                ? <MarkdownContent content={selectedGenerated.content.content_markdown} />
-                : <pre style={{ whiteSpace: 'pre-wrap', font: 'inherit' }}>{JSON.stringify(selectedGenerated.content, null, 2)}</pre>}
-            </article>}
-          </section>
+          </section>}
         </main>
 
         <aside className="materials-aside">
@@ -359,6 +371,15 @@ export function MaterialsPage() {
           </section>
         </aside>
       </div>
+      {selectedGenerated && <div className="material-modal-backdrop" onClick={() => setSelectedGenerated(null)}>
+        <section className="material-modal" role="dialog" aria-modal="true" aria-labelledby="generated-material-title" onClick={(event) => event.stopPropagation()}>
+          <button type="button" className="material-modal-close" aria-label="Cerrar material" onClick={() => setSelectedGenerated(null)}><X size={18} /></button>
+          <h2 id="generated-material-title">{selectedGenerated.title}</h2>
+          {typeof selectedGenerated.content.content_markdown === 'string'
+            ? <MarkdownContent content={selectedGenerated.content.content_markdown} />
+            : <pre style={{ whiteSpace: 'pre-wrap', font: 'inherit' }}>{JSON.stringify(selectedGenerated.content, null, 2)}</pre>}
+        </section>
+      </div>}
     </div>
   )
 }

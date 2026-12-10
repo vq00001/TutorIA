@@ -31,6 +31,8 @@ export function GraphProposalPanel({
   const [proposal, setProposal] = useState<GraphProposal | null>(() => proposalsByCourse.get(courseId) ?? null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const availableMaterials = materials.filter((item) => !['processing', 'queued', 'failed'].includes(item.status ?? 'ready'))
+  const allMaterialsSelected = availableMaterials.length > 0 && availableMaterials.every((item) => selectedIds.includes(item.id))
 
   useEffect(() => {
     mounted.current = true
@@ -128,7 +130,21 @@ export function GraphProposalPanel({
   return <section className="graph-proposal">
     <p>Selecciona materiales del curso o añade archivos. Revisa la propuesta antes de guardarla.</p>
     <form onSubmit={(event) => { void generate(event) }}>
-      <fieldset className="graph-source-list"><legend>Archivos del curso</legend>{materials.filter((item) => !['processing', 'queued', 'failed'].includes(item.status ?? 'ready')).length ? materials.map((material) => <label className="graph-source-option" key={material.id}><input type="checkbox" checked={selectedIds.includes(material.id)} disabled={['processing', 'queued', 'failed'].includes(material.status ?? 'ready')} onChange={(event) => setSelectedIds((ids) => event.target.checked ? [...ids, material.id] : ids.filter((id) => id !== material.id))} /><span><strong>{material.name}</strong><small>{material.status === 'ready' || !material.status ? 'Disponible' : material.status}</small></span></label>) : <p className="graph-no-sources">No hay archivos disponibles. Puedes subir uno nuevo.</p>}</fieldset>
+      <fieldset className="graph-source-list">
+        <legend>Archivos del curso</legend>
+        {availableMaterials.length ? <>
+          <label className="graph-source-option graph-source-select-all">
+            <input type="checkbox" checked={allMaterialsSelected} onChange={(event) => setSelectedIds((ids) => {
+              const availableIds = new Set(availableMaterials.map((item) => item.id))
+              return event.target.checked
+                ? [...new Set([...ids, ...availableIds])]
+                : ids.filter((id) => !availableIds.has(id))
+            })} />
+            <span><strong>Agregar todos los archivos disponibles</strong></span>
+          </label>
+          {materials.map((material) => <label className="graph-source-option" key={material.id}><input type="checkbox" checked={selectedIds.includes(material.id)} disabled={['processing', 'queued', 'failed'].includes(material.status ?? 'ready')} onChange={(event) => setSelectedIds((ids) => event.target.checked ? [...ids, material.id] : ids.filter((id) => id !== material.id))} /><span><strong>{material.name}</strong><small>{material.status === 'ready' || !material.status ? 'Disponible' : material.status}</small></span></label>)}
+        </> : <p className="graph-no-sources">No hay archivos disponibles. Puedes subir uno nuevo.</p>}
+      </fieldset>
       <div className="graph-upload-control">
         <span className="graph-upload-title">Subir archivo nuevo</span>
         <div className="graph-upload-picker">

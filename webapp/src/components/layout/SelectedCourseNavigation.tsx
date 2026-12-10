@@ -189,6 +189,7 @@ export function SelectedCourseNavigation({ course, onNavigate }: Props) {
             setChatsExpanded(true)
             onNavigate()
           }}
+          isActive={(match) => Boolean(match && !activeStudyNodeId)}
           className="chat-link"
         >
           <MessageCircle size={15} />
