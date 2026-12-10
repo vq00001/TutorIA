@@ -59,19 +59,22 @@ function mountGraph(data, context, props = {}) {
       this.settings = sigmaSettings.resolveSettings(settings)
       sigmaSettings.validateSettings(this.settings)
       this.killCalls = 0
+      this.refreshCalls = 0
       this.listeners = new Map()
       renderers.push(this)
     }
     on(event, callback) { this.listeners.set(event, callback) }
     kill() { this.killCalls++ }
+    refresh() { this.refreshCalls++ }
   }
   const element = (type, props) => ({ type, props })
   const mocks = {
     react: {
-      useRef: () => ({ current: container }),
+      // El contenedor del canvas es la única referencia creada con null.
+      useRef: (initial) => ({ current: initial === null ? container : initial }),
       useState: () => [error, (value) => { error = value }],
       useMemo: (factory) => factory(),
-      useEffect: (effect) => effects.push(effect),
+      useEffect: (effect, deps) => effects.push({ effect, deps }),
     },
     'react/jsx-runtime': { jsx: element, jsxs: element },
     graphology: Graph,
@@ -112,8 +115,11 @@ function mountGraph(data, context, props = {}) {
 
   const { KnowledgeGraph } = loadModule(componentPath)
   KnowledgeGraph({ data, ...props })
-  assert.equal(effects.length, 1)
-  cleanup = effects[0]()
+  assert.equal(effects.length, 2)
+  // El primer efecto crea Sigma y solo depende de los datos del grafo.
+  assert.equal(effects[0].deps.length, 1)
+  assert.equal(effects[0].deps[0], data)
+  cleanup = effects[0].effect()
   function unmount() {
     const dispose = cleanup
     cleanup = undefined
@@ -124,7 +130,7 @@ function mountGraph(data, context, props = {}) {
   assert.equal(renderers.length, 1)
   const renderer = renderers[0]
   assert.equal(renderer.container, container)
-  return { graph: renderer.graph, settings: renderer.settings, renderer, unmount }
+  return { graph: renderer.graph, settings: renderer.settings, renderer, unmount, styleEffect: effects[1] }
 }
 
 function assertArrowPrograms(graph, settings) {
@@ -213,12 +219,20 @@ test('colorea los conceptos por dominio y permite seleccionar nodos', (context) 
     selectedNodeId: 'limites',
     onNodeSelect: (nodeId) => selected.push(nodeId),
   })
-  assert.equal(graph.getNodeAttribute('limites', 'color'), '#00aa00')
+  assert.equal(renderer.settings.nodeReducer('limites', graph.getNodeAttributes('limites')).color, '#00aa00')
   const selectedNode = renderer.settings.nodeReducer('limites', graph.getNodeAttributes('limites'))
   const otherNode = renderer.settings.nodeReducer('derivadas', graph.getNodeAttributes('derivadas'))
   assert.equal(selectedNode.size, otherNode.size + 4)
   renderer.listeners.get('clickNode')({ node: 'derivadas' })
   assert.deepEqual(selected, ['derivadas'])
+})
+
+test('cambiar colores o selección refresca sin recrear el renderizador', (context) => {
+  const { renderer, styleEffect } = mountGraph(graphData(), context)
+  assert.equal(styleEffect.deps.length, 3)
+  styleEffect.effect()
+  assert.equal(renderer.killCalls, 0)
+  assert.equal(renderer.refreshCalls, 1)
 })
 
 const arrowCases = [
