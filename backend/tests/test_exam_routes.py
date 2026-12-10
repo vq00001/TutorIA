@@ -7,13 +7,12 @@ from backend.api import app as http_api
 from backend.api.routes import dependencies
 from backend.db.sessions import issue_session
 from db.courses import create_course
-from db.exams import publish_exam
 from db.generations import record_generation_request
 from db.jobs import claim_job
 from db.learning_catalog import create_concept
 
 from .test_courses import _as_user, _user
-from .test_exams import MULTIPLE, REQUEST, _role
+from .test_exams import MULTIPLE, REQUEST, _role, publish_exam
 
 
 def test_exam_generation_replay_and_private_detail(postgres, monkeypatch):

@@ -3,7 +3,7 @@ from decimal import Decimal
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import insert, select
+from sqlalchemy import func, insert, select
 from sqlalchemy.exc import DataError, IntegrityError, ProgrammingError
 
 from db.connection import set_user_context
@@ -14,10 +14,12 @@ from db.exams import (
     correct_options,
     list_exam_questions,
     list_exams,
-    publish_exam,
     question_keys,
     question_options,
     question_sources,
+)
+from db.exams import (
+    publish_exam as _publish_exam_function,
 )
 from db.generations import (
     generation_runs,
@@ -99,6 +101,20 @@ def _generation(conn, course, *, kind="exam", sources=(), record=True):
     if record:
         record_generation_request(conn, generation, REQUEST, sources)
     return generation
+
+
+def publish_exam(conn, *args, **kwargs):
+    """Publica como dueño de la base: en producción solo el worker publica vía publish_exam_job.
+
+    Conserva el contexto de usuario, así que las validaciones de autorización siguen aplicando.
+    """
+    role, session_role = conn.execute(select(func.current_user(), func.session_user())).one()
+    conn.exec_driver_sql("RESET ROLE")
+    # Si falla, el savepoint del test revierte también el RESET ROLE.
+    exam = _publish_exam_function(conn, *args, **kwargs)
+    if role != session_role:
+        conn.exec_driver_sql(f'SET LOCAL ROLE "{role}"')
+    return exam
 
 
 def _publish(conn, course, generation, items, *, request_id=None):
@@ -276,6 +292,19 @@ def _publish_exam_processing(conn, course, document, space, parents, *, chunker=
         children=children,
     )
     return run
+
+
+def test_api_and_worker_roles_cannot_publish_exams_directly(postgres, exam_context):
+    owner, _, course, _ = exam_context
+    generation = _generation(postgres, course)
+    for worker in (False, True):
+        _role(postgres, owner, worker=worker)
+        with pytest.raises(ProgrammingError, match="permission denied"), postgres.begin_nested():
+            _publish_exam_function(
+                postgres, course, generation, title="Práctica", kind="practice",
+                duration_seconds=600, items=[MULTIPLE],
+            )
+    postgres.exec_driver_sql("RESET ROLE")
 
 
 def test_exam_questions_store_ordered_sources_and_exact_offsets(
