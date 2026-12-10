@@ -5,21 +5,25 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import insert, select, update
+from sqlalchemy import func, insert, select, update
 from sqlalchemy.exc import IntegrityError, ProgrammingError
 
 from backend.api import app as http_api
 from backend.api.routes import dependencies
 from backend.db.sessions import issue_session
+from db.courses import memberships
 from db.exam_attempts import (
     ExamAnswer,
+    answers,
     exam_attempts,
     get_exam_attempt,
+    grades,
     list_attempt_answers,
     review_development_answer,
     start_exam_attempt,
     submit_exam_attempt,
 )
+from db.exams import exams
 from db.generations import generation_runs
 from db.learning_catalog import create_concept
 from db.learning_progress import (
@@ -193,7 +197,9 @@ def test_recent_progress_exams_return_submitted_user_results(
     _submit_choice(postgres, course, exam, question, correct=True)
     _, pending_exam, _ = _exam(postgres, course, [replace(ALTERNATIVES, concept_id=concept)])
     start_exam_attempt(postgres, course, pending_exam)
-    _, written_exam, (written,) = _exam(postgres, course, [replace(DEVELOPMENT, concept_id=concept)])
+    _, written_exam, (written,) = _exam(
+        postgres, course, [replace(DEVELOPMENT, concept_id=concept)]
+    )
     review_attempt = start_exam_attempt(postgres, course, written_exam)
     submit_exam_attempt(
         postgres, course, review_attempt, [ExamAnswer(written["id"], text_answer="Mi respuesta")]
@@ -283,3 +289,73 @@ def test_blank_development_answers_are_not_mastery_evidence(postgres, progress_c
     # El desarrollo en blanco vale 0 puntos en el examen, pero no baja el dominio.
     assert get_exam_attempt(postgres, course, attempt)["status"] == "graded"
     assert [event["value"] for event in list_mastery_evidence(postgres, course, concept)] == [1]
+
+
+def test_account_purge_removes_the_users_retired_history_but_keeps_the_course(
+    postgres, progress_context
+):
+    owner, peer, course, other = progress_context
+    concept = create_concept(postgres, course, label="Funciones")
+    item = replace(ALTERNATIVES, concept_id=concept)
+    # Otro coordinador en ambos cursos permite borrar la cuenta sin dejarlos huérfanos.
+    postgres.exec_driver_sql("RESET ROLE")
+    postgres.execute(
+        update(memberships)
+        .where(memberships.c.course_id == course, memberships.c.user_id == peer)
+        .values(role="coordinator")
+    )
+    postgres.execute(insert(memberships).values(course_id=other, user_id=peer, role="coordinator"))
+
+    def take_exam(user):
+        _role(postgres, user)
+        generation, exam, (question,) = _exam(postgres, course, [item])
+        attempt = _submit_choice(postgres, course, exam, question, correct=True)
+        return generation, exam, attempt
+
+    retired_generation, own_exam, own_attempt = take_exam(owner)
+    _, peer_exam, peer_attempt = take_exam(peer)
+    # El examen del dueño se retira: conserva puntaje y evidencia, sin contenido.
+    postgres.exec_driver_sql("RESET ROLE")
+    postgres.execute(
+        update(generation_runs)
+        .where(generation_runs.c.id == retired_generation)
+        .values(status="invalidated")
+    )
+    assert (
+        postgres.scalar(select(exam_attempts.c.status).where(exam_attempts.c.id == own_attempt))
+        == "invalidated"
+    )
+
+    def history(user, attempt):
+        return {
+            "attempts": postgres.scalar(select(func.count()).where(exam_attempts.c.id == attempt)),
+            "answers": postgres.scalar(
+                select(func.count()).select_from(answers).where(answers.c.attempt_id == attempt)
+            ),
+            "grades": postgres.scalar(
+                select(func.count())
+                .select_from(grades)
+                .join(answers, answers.c.id == grades.c.answer_id)
+                .where(answers.c.attempt_id == attempt)
+            ),
+            "events": postgres.scalar(
+                select(func.count())
+                .select_from(mastery_events)
+                .where(mastery_events.c.user_id == user, mastery_events.c.course_id == course)
+            ),
+        }
+
+    assert history(owner, own_attempt) == {"attempts": 1, "answers": 1, "grades": 1, "events": 1}
+    assert history(peer, peer_attempt) == {"attempts": 1, "answers": 1, "grades": 1, "events": 1}
+
+    assert acknowledge_receipt(
+        postgres, request_purge(postgres, request_id=uuid4(), scope="account", subject_id=owner)
+    )
+    assert purge_pending(postgres) == 1
+
+    # Del usuario borrado no queda nada: ni el intento retirado ni su evidencia de dominio.
+    assert history(owner, own_attempt) == {"attempts": 0, "answers": 0, "grades": 0, "events": 0}
+    assert postgres.scalar(select(func.count()).where(exams.c.id == own_exam)) == 0
+    # El curso y el historial del otro miembro siguen intactos.
+    assert history(peer, peer_attempt) == {"attempts": 1, "answers": 1, "grades": 1, "events": 1}
+    assert postgres.scalar(select(func.count()).where(exams.c.id == peer_exam)) == 1
