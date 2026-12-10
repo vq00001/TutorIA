@@ -1,85 +1,70 @@
-
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, Bookmark, Check, Flag, Send, X } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
+import { ArrowLeft, Bookmark, Check, Clock3, Flag, Send } from 'lucide-react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 
 import { useAppData } from '../contexts/AppDataContext'
-import { loadExamDefinition, submitExam } from '../services/examsApi'
-import type { DraftAnswers, ExamDefinition } from '../types/exams'
+import {
+  AUTO_SUBMIT_MARGIN_SECONDS,
+  LOW_TIME_SECONDS,
+  clearDraft,
+  formatRemaining,
+  isAnswered,
+  loadDraft,
+  remainingSeconds,
+  saveDraft,
+  toggleOption,
+} from '../features/exams/examSession'
+import {
+  ExamApiError,
+  loadExamAttempt,
+  loadExamDefinition,
+  startExamAttempt,
+  submitExam,
+} from '../services/examsApi'
+import type { DraftAnswers, ExamAttempt, ExamDefinition } from '../types/exams'
 
-const KnowledgeGraph = lazy(() =>
-  import('../components/graph/KnowledgeGraph').then((module) => ({
-    default: module.KnowledgeGraph,
-  })),
-)
+const errorMessage = (cause: unknown, fallback: string) =>
+  cause instanceof Error ? cause.message : fallback
 
-type AnswerMap = DraftAnswers
-
-/** Vista para rendir un examen, guardar avance, marcar preguntas y entregar. */
+/**
+ * Ruta de rendición. Sin ?attempt= inicia (o recupera) el intento abierto y
+ * reemplaza la URL, así recargar la página conserva el mismo intento.
+ */
 export function TakeExamPage() {
   const { courseId = '', examId = '' } = useParams()
-  const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const attemptId = searchParams.get('attempt')
-  const { status, courses, graphsByCourse } = useAppData()
-
+  const navigate = useNavigate()
+  const { status, courses, loadError } = useAppData()
   const course = courses.find((item) => item.id === courseId)
-
-  const [exam, setExam] = useState<ExamDefinition | null>(null)
-  const [answers, setAnswers] = useState<AnswerMap>({})
-  const [flagged, setFlagged] = useState<string[]>([])
-  const [activeQuestion, setActiveQuestion] = useState(0)
-  const [submitted, setSubmitted] = useState(false)
-  const [saving, setSaving] = useState(false)
+  const [startError, setStartError] = useState('')
 
   useEffect(() => {
-    if (!courseId || !examId) return
+    if (attemptId || !courseId || !examId) return
+    let active = true
+    setStartError('')
+    startExamAttempt(courseId, examId)
+      .then((attempt) => {
+        if (active) navigate(`?attempt=${encodeURIComponent(attempt.id)}`, { replace: true })
+      })
+      .catch((cause: unknown) => {
+        if (!active) return
+        setStartError(
+          cause instanceof ExamApiError && cause.code === 'EXAM_UNAVAILABLE'
+            ? 'Este examen fue retirado porque se eliminó una de sus fuentes.'
+            : errorMessage(cause, 'No se pudo iniciar el examen.'),
+        )
+      })
+    return () => {
+      active = false
+    }
+  }, [attemptId, courseId, examId, navigate])
 
-    void loadExamDefinition(courseId, examId).then((definition) => {
-      setExam(definition)
-
-      // Restaura el borrador local hasta que exista persistencia de borradores en el servidor.
-      const saved = localStorage.getItem(`exam-draft:${definition.id}`)
-
-      if (saved) {
-        try {
-          const draft = JSON.parse(saved) as {
-            answers?: AnswerMap
-            flagged?: string[]
-          }
-
-          setAnswers(draft.answers ?? {})
-          setFlagged(draft.flagged ?? [])
-        } catch {
-          localStorage.removeItem(`exam-draft:${definition.id}`)
-        }
-      }
-    })
-  }, [courseId, examId])
-
-  const questions = exam?.questions ?? []
-  const current = questions[activeQuestion]
-
-  const answeredCount = useMemo(
-    () =>
-      questions.filter((question) => {
-        const answer = answers[question.id]
-
-        return Array.isArray(answer)
-          ? answer.length > 0
-          : Boolean(answer?.trim())
-      }).length,
-    [answers, questions],
-  )
-
-  const progress = questions.length
-    ? Math.round((answeredCount / questions.length) * 100)
-    : 0
-
-  if (status === 'loading' || !exam) {
-    return <div className="page-loading">Cargando examen…</div>
+  if (status === 'loading') return <div className="page-loading">Cargando examen…</div>
+  if (status === 'error') {
+    return <div className="load-error">No se pudo cargar el curso. {loadError}</div>
   }
-
   if (!course) {
     return (
       <div className="load-error">
@@ -87,89 +72,251 @@ export function TakeExamPage() {
       </div>
     )
   }
-
-  const graph = graphsByCourse[course.id]
-
-  const setChoice = (
-    questionId: string,
-    option: string,
-    multiple: boolean,
-  ) => {
-    if (submitted) return
-
-    setAnswers((currentAnswers) => {
-      const old = Array.isArray(currentAnswers[questionId])
-        ? (currentAnswers[questionId] as string[])
-        : []
-
-      const next = multiple
-        ? old.includes(option)
-          ? old.filter((item) => item !== option)
-          : [...old, option]
-        : [option]
-
-      return { ...currentAnswers, [questionId]: next }
-    })
-  }
-
-  const saveAndExit = () => {
-    // Placeholder local para conservar el progreso hasta que exista el endpoint de borradores.
-    localStorage.setItem(
-      `exam-draft:${exam.id}`,
-      JSON.stringify({
-        answers,
-        flagged,
-        savedAt: new Date().toISOString(),
-      }),
+  const backTo = `/cursos/${course.id}/examenes`
+  if (startError) {
+    return (
+      <div className="load-error" role="alert">
+        {startError} <Link to={backTo}>Volver a exámenes</Link>
+      </div>
     )
-
-    navigate(`/cursos/${course.id}/examenes`)
   }
+  if (!attemptId) return <div className="page-loading">Preparando tu intento…</div>
 
-  const handleSubmit = async () => {
-    if (submitted) return
+  return (
+    <AttemptSession
+      key={`${examId}:${attemptId}`}
+      courseId={course.id}
+      examId={examId}
+      attemptId={attemptId}
+      backTo={backTo}
+    />
+  )
+}
 
-    setSaving(true)
+type SessionProps = { courseId: string; examId: string; attemptId: string; backTo: string }
 
+/** Carga examen e intento; el key del padre reinicia todo al cambiar de intento. */
+function AttemptSession({ courseId, examId, attemptId, backTo }: SessionProps) {
+  const navigate = useNavigate()
+  const [exam, setExam] = useState<ExamDefinition | null>(null)
+  const [attempt, setAttempt] = useState<ExamAttempt | null>(null)
+  const [loadFailure, setLoadFailure] = useState('')
+
+  useEffect(() => {
+    const controller = new AbortController()
+    Promise.all([
+      loadExamDefinition(courseId, examId, controller.signal),
+      loadExamAttempt(courseId, examId, attemptId, controller.signal),
+    ])
+      .then(([definition, loadedAttempt]) => {
+        setExam(definition)
+        setAttempt(loadedAttempt)
+      })
+      .catch((cause: unknown) => {
+        if (!controller.signal.aborted) {
+          setLoadFailure(errorMessage(cause, 'No se pudo cargar el examen.'))
+        }
+      })
+    return () => controller.abort()
+  }, [courseId, examId, attemptId])
+
+  if (loadFailure) {
+    return (
+      <div className="load-error" role="alert">
+        {loadFailure} <Link to={backTo}>Volver a exámenes</Link>
+      </div>
+    )
+  }
+  if (!exam || !attempt) return <div className="page-loading">Cargando examen…</div>
+
+  if (attempt.status === 'in_progress') {
+    return (
+      <ExamRunner
+        courseId={courseId}
+        exam={exam}
+        attempt={attempt}
+        backTo={backTo}
+        onFinished={setAttempt}
+      />
+    )
+  }
+  return (
+    <AttemptOutcome
+      exam={exam}
+      attempt={attempt}
+      backTo={backTo}
+      onRetry={() => navigate(`/cursos/${courseId}/examen/${exam.id}`, { replace: true })}
+    />
+  )
+}
+
+/** Estado de un intento que ya no se puede rendir. */
+function AttemptOutcome({
+  exam,
+  attempt,
+  backTo,
+  onRetry,
+}: {
+  exam: ExamDefinition
+  attempt: ExamAttempt
+  backTo: string
+  onRetry: () => void
+}) {
+  const retired = attempt.status === 'invalidated' || exam.status === 'invalidated'
+  const messages: Record<ExamAttempt['status'], string> = {
+    in_progress: '',
+    expired:
+      'El plazo de este intento venció antes de la entrega, así que no se registraron respuestas.',
+    graded: 'Examen entregado y calificado.',
+    needs_review: 'Examen entregado. Falta autoevaluar tus respuestas de desarrollo.',
+    invalidated: 'Este examen fue retirado porque se eliminó una de sus fuentes.',
+  }
+  return (
+    <section className="take-exam-page">
+      <ExamHeader title={exam.title} backTo={backTo} />
+      <div className="exam-status-card" role="status">
+        <Check size={18} aria-hidden="true" />
+        <div>
+          <strong>{messages[attempt.status]}</strong>
+          {attempt.scorePercent !== null && <p>Puntaje: {attempt.scorePercent}%</p>}
+        </div>
+        <div className="exam-status-actions">
+          {!retired && attempt.status === 'expired' && (
+            <button className="primary-button" onClick={onRetry}>
+              Comenzar un nuevo intento
+            </button>
+          )}
+          <Link className="secondary-button" to={backTo}>
+            Volver a exámenes
+          </Link>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+function ExamHeader({
+  title,
+  backTo,
+  children,
+}: {
+  title: string
+  backTo: string
+  children?: ReactNode
+}) {
+  return (
+    <header className="take-exam-header">
+      <div className="take-exam-title">
+        <Link to={backTo} aria-label="Volver a exámenes">
+          <ArrowLeft size={16} />
+        </Link>
+        <h1>{title}</h1>
+      </div>
+      {children}
+    </header>
+  )
+}
+
+function ExamTimer({ seconds }: { seconds: number }) {
+  const low = seconds <= LOW_TIME_SECONDS
+  return (
+    <div className={`exam-timer ${low ? 'is-low' : ''}`}>
+      <Clock3 size={15} aria-hidden="true" />
+      <span>Tiempo restante</span>
+      <strong role="timer" aria-live={low ? 'polite' : 'off'}>
+        {formatRemaining(seconds)}
+      </strong>
+    </div>
+  )
+}
+
+/** Rendición de un intento abierto: respuestas, borrador local, plazo y entrega. */
+function ExamRunner({
+  courseId,
+  exam,
+  attempt,
+  backTo,
+  onFinished,
+}: {
+  courseId: string
+  exam: ExamDefinition
+  attempt: ExamAttempt
+  backTo: string
+  onFinished: (attempt: ExamAttempt) => void
+}) {
+  const navigate = useNavigate()
+  const questions = exam.questions
+  const questionIds = useMemo(() => questions.map((question) => question.id), [questions])
+  const [initialDraft] = useState(() => loadDraft(localStorage, attempt.id, questionIds))
+  const [answers, setAnswers] = useState<DraftAnswers>(initialDraft.answers)
+  const [flagged, setFlagged] = useState<string[]>(initialDraft.flagged)
+  const [activeQuestion, setActiveQuestion] = useState(0)
+  const [submitting, setSubmitting] = useState(false)
+  const [confirming, setConfirming] = useState(false)
+  const [submitError, setSubmitError] = useState('')
+  const [now, setNow] = useState(() => Date.now())
+  const submitted = useRef(false)
+
+  // El borrador se guarda en cada cambio: cerrar la pestaña no pierde respuestas.
+  useEffect(() => {
+    if (!submitted.current) saveDraft(localStorage, attempt.id, { answers, flagged })
+  }, [answers, flagged, attempt.id])
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [])
+
+  const seconds = remainingSeconds(attempt.deadlineAt, now)
+  const answeredCount = questions.filter((question) => isAnswered(answers[question.id])).length
+  const unanswered = questions.length - answeredCount
+  const progress = questions.length ? Math.round((answeredCount / questions.length) * 100) : 0
+  const current = questions[activeQuestion]
+
+  const submit = useCallback(async () => {
+    if (submitted.current) return
+    submitted.current = true
+    setSubmitting(true)
+    setConfirming(false)
+    setSubmitError('')
     try {
-      await submitExam(
-        course.id,
-        exam.id,
-        attemptId ?? '',
-        answers,
-      )
-
-      setSubmitted(true)
-      localStorage.removeItem(`exam-draft:${exam.id}`)
-    } finally {
-      setSaving(false)
+      const result = await submitExam(courseId, exam.id, attempt.id, answers)
+      clearDraft(localStorage, attempt.id)
+      onFinished(result)
+    } catch (cause) {
+      if (cause instanceof ExamApiError && cause.code === 'ATTEMPT_EXPIRED') {
+        clearDraft(localStorage, attempt.id)
+        onFinished({ ...attempt, status: 'expired' })
+        return
+      }
+      submitted.current = false
+      setSubmitError(errorMessage(cause, 'No se pudo entregar el examen.'))
+      setSubmitting(false)
     }
+  }, [answers, attempt, courseId, exam.id, onFinished])
+
+  // Entrega automática antes del plazo para no perder las respuestas.
+  useEffect(() => {
+    if (seconds <= AUTO_SUBMIT_MARGIN_SECONDS && !submitted.current) void submit()
+  }, [seconds, submit])
+
+  const requestSubmit = () => {
+    if (unanswered > 0) setConfirming(true)
+    else void submit()
   }
 
-  const isAnswered = (questionId: string) => {
-    const answer = answers[questionId]
-
-    return Array.isArray(answer)
-      ? answer.length > 0
-      : Boolean(answer?.trim())
-  }
-
-  // Las soluciones solo llegan en la revisión post-entrega.
-  const isCorrect = (_questionId: string): boolean | undefined => undefined
+  const toggleFlag = (questionId: string) =>
+    setFlagged((old) =>
+      old.includes(questionId) ? old.filter((id) => id !== questionId) : [...old, questionId],
+    )
 
   return (
     <section className="take-exam-page">
-      <header className="take-exam-header">
-        <div className="take-exam-title">
-          <div>
-            <h1>{exam.title}</h1>
-          </div>
-        </div>
-
-        <button className="secondary-button" onClick={saveAndExit}>
+      <ExamHeader title={exam.title} backTo={backTo}>
+        <button className="secondary-button" onClick={() => navigate(backTo)} disabled={submitting}>
           <Bookmark size={15} /> Guardar y salir
         </button>
-      </header>
+      </ExamHeader>
 
       <div className="take-exam-layout">
         <main className="question-panel">
@@ -180,127 +327,84 @@ export function TakeExamPage() {
                 {answeredCount} de {questions.length} respondidas
               </strong>
             </div>
-
             <span>{progress}%</span>
-
             <div className="progress-track">
               <i style={{ width: `${progress}%` }} />
             </div>
           </div>
 
-          {submitted && (
-            <div className="submission-banner">
-              <Check size={17} /> Examen entregado. Revisa tus respuestas y
-              explicaciones.
-            </div>
-          )}
-
-          {current && (
+          {current ? (
             <article className="exam-question">
               <div className="question-kicker">
                 <span>
                   Pregunta {activeQuestion + 1} de {questions.length}
                 </span>
-
                 <button
-                  className={
-                    flagged.includes(current.id)
-                      ? 'flag-button flagged'
-                      : 'flag-button'
-                  }
-                  onClick={() =>
-                    setFlagged((old) =>
-                      old.includes(current.id)
-                        ? old.filter((id) => id !== current.id)
-                        : [...old, current.id],
-                    )
-                  }
+                  className={flagged.includes(current.id) ? 'flag-button flagged' : 'flag-button'}
+                  onClick={() => toggleFlag(current.id)}
                   aria-pressed={flagged.includes(current.id)}
                 >
-                  <Flag size={15} />
+                  <Flag size={15} aria-hidden="true" />
                   {flagged.includes(current.id) ? 'Marcada' : 'Marcar pregunta'}
                 </button>
               </div>
 
               {current.topic && <span className="question-topic">{current.topic}</span>}
-              <h2>{current.prompt}</h2>
+              <h2 id={`question-${current.id}`}>{current.prompt}</h2>
 
-              {(current.type === 'alternatives' ||
-                current.type === 'multiple' ||
-                current.type === 'true-false') && (
-                  <div className="answer-options">
-                    {current.options.map((option, index) => {
-                      const selected =
-                        (answers[current.id] as string[] | undefined)?.includes(
-                          option.id,
-                        ) ?? false
-
-                      const correct = false
-
-                      return (
-                        <button
-                          key={option.id}
-                          className={`answer-option ${selected ? 'selected' : ''
-                            } ${submitted && correct ? 'answer-correct' : ''
-                            } ${submitted && selected && !correct
-                              ? 'answer-incorrect'
-                              : ''
-                            }`}
-                          onClick={() =>
-                            setChoice(
-                              current.id,
-                              option.id,
-                              current.type === 'multiple',
-                            )
-                          }
-                          disabled={submitted}
-                          aria-pressed={selected}
-                        >
-                          <span className="answer-marker">
-                            {submitted && correct ? (
-                              <Check size={13} />
-                            ) : current.type === 'multiple' ? (
-                              selected ? (
-                                '✓'
-                              ) : (
-                                ''
-                              )
-                            ) : (
-                              String.fromCharCode(65 + index)
-                            )}
-                          </span>
-
-                          <span>{option.text}</span>
-
-                          {submitted && selected && !correct && (
-                            <X size={15} />
-                          )}
-                        </button>
-                      )
-                    })}
-                  </div>
-                )}
-
-              {current.type === 'development' && (
+              {current.type === 'development' ? (
                 <label className="development-answer">
                   <span>Tu respuesta</span>
-
                   <textarea
-                    value={(answers[current.id] as string) ?? ''}
+                    value={
+                      typeof answers[current.id] === 'string' ? (answers[current.id] as string) : ''
+                    }
                     onChange={(event) =>
-                      setAnswers((old) => ({
-                        ...old,
-                        [current.id]: event.target.value,
-                      }))
+                      setAnswers((old) => ({ ...old, [current.id]: event.target.value }))
                     }
                     placeholder="Escribe tu respuesta…"
-                    disabled={submitted}
+                    maxLength={20000}
+                    disabled={submitting}
                     rows={7}
                   />
                 </label>
+              ) : (
+                <div
+                  className="answer-options"
+                  role={current.type === 'multiple' ? 'group' : 'radiogroup'}
+                  aria-labelledby={`question-${current.id}`}
+                >
+                  {current.options.map((option, index) => {
+                    const multiple = current.type === 'multiple'
+                    const value = answers[current.id]
+                    const selected = Array.isArray(value) && value.includes(option.id)
+                    return (
+                      <button
+                        key={option.id}
+                        type="button"
+                        role={multiple ? 'checkbox' : 'radio'}
+                        aria-checked={selected}
+                        className={`answer-option ${selected ? 'selected' : ''}`}
+                        disabled={submitting}
+                        onClick={() =>
+                          setAnswers((old) => ({
+                            ...old,
+                            [current.id]: toggleOption(old[current.id], option.id, multiple),
+                          }))
+                        }
+                      >
+                        <span className="answer-marker" aria-hidden="true">
+                          {multiple ? (selected ? '✓' : '') : String.fromCharCode(65 + index)}
+                        </span>
+                        <span>{option.text}</span>
+                      </button>
+                    )
+                  })}
+                </div>
               )}
-
             </article>
+          ) : (
+            <p className="exam-empty">Este examen no tiene preguntas disponibles.</p>
           )}
 
           <div className="question-navigation">
@@ -311,11 +415,9 @@ export function TakeExamPage() {
             >
               Anterior
             </button>
-
             <span>
-              {activeQuestion + 1} / {questions.length}
+              {questions.length ? activeQuestion + 1 : 0} / {questions.length}
             </span>
-
             <button
               className="primary-button"
               disabled={activeQuestion >= questions.length - 1}
@@ -327,94 +429,83 @@ export function TakeExamPage() {
         </main>
 
         <aside className="take-exam-aside">
+          <ExamTimer seconds={seconds} />
+
           <section className="question-overview">
             <div className="overview-heading">
               <div>
                 <h2>Preguntas</h2>
                 <p>Selecciona un número para navegar</p>
               </div>
-
               <span>{questions.length}</span>
             </div>
-
             <div className="question-number-grid">
-              {questions.map((question, index) => (
-                <button
-                  key={question.id}
-                  onClick={() => setActiveQuestion(index)}
-                  className={`question-number ${activeQuestion === index ? 'current' : ''
-                    } ${isAnswered(question.id) ? 'answered' : ''
-                    } ${flagged.includes(question.id) ? 'is-flagged' : ''
-                    } ${submitted && isCorrect(question.id) === true
-                      ? 'review-correct'
-                      : ''
-                    } ${submitted && isCorrect(question.id) === false
-                      ? 'review-incorrect'
-                      : ''
-                    }`}
-                  aria-label={`Pregunta ${index + 1}${isAnswered(question.id) ? ', respondida' : ', sin responder'
-                    }${flagged.includes(question.id) ? ', marcada' : ''}`}
-                >
-                  {flagged.includes(question.id) && (
-                    <Flag size={11} fill="currentColor" />
-                  )}
-
-                  {index + 1}
-                </button>
-              ))}
+              {questions.map((question, index) => {
+                const answered = isAnswered(answers[question.id])
+                const isFlagged = flagged.includes(question.id)
+                return (
+                  <button
+                    key={question.id}
+                    onClick={() => setActiveQuestion(index)}
+                    aria-current={activeQuestion === index ? 'step' : undefined}
+                    className={`question-number ${activeQuestion === index ? 'current' : ''} ${
+                      answered ? 'answered' : ''
+                    } ${isFlagged ? 'is-flagged' : ''}`}
+                    aria-label={`Pregunta ${index + 1}${
+                      answered ? ', respondida' : ', sin responder'
+                    }${isFlagged ? ', marcada' : ''}`}
+                  >
+                    {isFlagged && <Flag size={11} fill="currentColor" aria-hidden="true" />}
+                    {index + 1}
+                  </button>
+                )
+              })}
             </div>
-
             <div className="overview-legend">
               <span>
                 <i className="legend-answered" />
                 Respondida
               </span>
-
               <span>
                 <i />
-                Saltada
+                Sin responder
               </span>
-
               <span>
-                <Flag size={11} />
+                <Flag size={11} aria-hidden="true" />
                 Marcada
               </span>
             </div>
           </section>
 
-          <section className="take-graph-card">
-            <div className="exam-aside-heading">
+          {confirming && (
+            <div className="exam-confirm" role="alertdialog" aria-label="Confirmar entrega">
+              <p>
+                Tienes {unanswered} pregunta{unanswered === 1 ? '' : 's'} sin responder. ¿Entregar
+                de todos modos?
+              </p>
               <div>
-                <h2>Ruta de aprendizaje</h2>
-                <p>{course.name}</p>
+                <button className="secondary-button" onClick={() => setConfirming(false)}>
+                  Seguir respondiendo
+                </button>
+                <button className="primary-button" onClick={() => void submit()}>
+                  Entregar
+                </button>
               </div>
-
-              <Link to={`/cursos/${course.id}/grafo`}>↗</Link>
             </div>
+          )}
 
-            {graph?.nodes.length ? (
-              <Suspense
-                fallback={<div className="graph-loading">Cargando grafo…</div>}
-              >
-                <KnowledgeGraph data={graph} />
-              </Suspense>
-            ) : (
-              <div className="exam-graph-empty">
-                El grafo aparecerá cuando haya conceptos disponibles.
-              </div>
-            )}
-          </section>
+          {submitError && (
+            <p className="exam-hint exam-error" role="alert">
+              {submitError}
+            </p>
+          )}
 
           <button
             className="submit-exam-button"
-            onClick={() => void handleSubmit()}
-            disabled={saving || submitted}
+            onClick={requestSubmit}
+            disabled={submitting || confirming}
           >
-            {submitted ? (
-              <>
-                <Check size={16} /> Examen entregado
-              </>
-            ) : saving ? (
+            {submitting ? (
               'Entregando…'
             ) : (
               <>

@@ -886,10 +886,67 @@
 }
 
 .submit-exam-button:disabled {
-  background: color-mix(in srgb, var(--green) 75%, var(--surface));
+  background: color-mix(in srgb, var(--mauve) 45%, var(--surface));
   color: white;
+  cursor: not-allowed;
   opacity: 1;
 }
+
+.exam-timer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 13px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
+.exam-timer strong {
+  margin-left: auto;
+  color: var(--text-strong);
+  font: 750 15px Manrope, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+.exam-timer.is-low {
+  border-color: var(--red);
+  background: color-mix(in srgb, var(--red) 8%, var(--surface));
+}
+
+.exam-timer.is-low strong { color: var(--red); }
+
+.exam-confirm {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--yellow);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--yellow) 10%, var(--surface));
+  color: var(--text);
+  font-size: 11px;
+}
+
+.exam-confirm p { margin: 0; }
+.exam-confirm div { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+
+.exam-status-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-top: 17px;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.exam-status-card strong { color: var(--text-strong); font-size: 13px; }
+.exam-status-card p { margin: 6px 0 0; color: var(--text-muted); font-size: 11px; }
+.exam-status-actions { display: flex; gap: 8px; margin-left: auto; flex-wrap: wrap; }
 
 /* Responsive */
 
