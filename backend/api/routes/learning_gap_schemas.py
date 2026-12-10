@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from pydantic.alias_generators import to_camel
 
 from ...knowledge_graph.learning_gaps import normalized
+from ...core.ai_trace import ModelTrace
 
 
 class GapModel(BaseModel):
@@ -66,6 +67,7 @@ class GapResult(GapModel):
     new_nodes: list[NewGapNode]
     recommendations: list[GapRecommendation]
     discarded: int
+    model_trace: list[ModelTrace] = Field(default_factory=list)
 
 
 class GapResponse(GapModel):

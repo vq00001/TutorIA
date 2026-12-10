@@ -606,3 +606,11 @@ la clave personal. En trabajos de chat y lección, se conserva el modelo
 solicitado y se recupera la clave al ejecutar el trabajo bajo la identidad
 del solicitante. Si cambió de proveedor, se utiliza Qwen.
 La generación de exámenes queda fuera del alcance de esta integración.
+
+Las generaciones de chat y lección almacenan `model_trace` al publicar
+el resultado bajo la reserva vigente. El campo `modelTrace` se devuelve
+en los mensajes, trabajos y materiales; las previsualizaciones también
+devuelven las llamadas realizadas (pueden utilizar más de un modelo).
+Cada entrada contiene `requestedModel`, `effectiveModel`,
+`fallbackUsed` y `fallbackReason`, sin credenciales ni prompts.
+Los resultados históricos sin trazabilidad devuelven una lista vacía.

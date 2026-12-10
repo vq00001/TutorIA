@@ -18,13 +18,17 @@ def resolve_user_config(connection, config: Config, *, model: str | None = None)
     try:
         credentials = get_current_ai_credentials(connection)
     except ValueError:
-        return replace(config, model_llm="chat-principal", provider_api_key=None)
+        requested = model or requested_model(connection)
+        return replace(config, model_llm="chat-principal", provider_api_key=None,
+                       requested_model=requested, fallback_reason="credential_unavailable")
     selected = credentials.settings.model
     # A queued job keeps its requested provider. If the user changed provider
     # or removed its key in the meantime, never use the new provider's key.
     if model is not None and model != selected:
-        return replace(config, model_llm="chat-principal", provider_api_key=None)
-    return replace(config, model_llm=selected, provider_api_key=credentials.api_key)
+        return replace(config, model_llm="chat-principal", provider_api_key=None,
+                       requested_model=model, fallback_reason="provider_changed")
+    return replace(config, model_llm=selected, provider_api_key=credentials.api_key,
+                   requested_model=selected, fallback_reason=None)
 
 
 @contextmanager

@@ -12,6 +12,15 @@ _MODELS = {
 }
 
 
+class PersonalAnswer(str):
+    """String-compatible answer carrying the model reported by the provider."""
+
+    def __new__(cls, content, model):
+        result = super().__new__(cls, content)
+        result.model = model
+        return result
+
+
 def personal_completion(model, api_key, prompt, *, temperature, max_tokens, timeout, response_format):
     url, upstream_model = _MODELS[model]
     headers = {"Authorization": f"Bearer {api_key}"}
@@ -50,4 +59,5 @@ def personal_completion(model, api_key, prompt, *, temperature, max_tokens, time
         raise ValueError("Respuesta inválida del proveedor") from exc
     if not isinstance(content, str) or not content.strip():
         raise ValueError("Respuesta vacía del proveedor")
-    return content
+    actual = body.get("model")
+    return PersonalAnswer(content, actual if isinstance(actual, str) and actual else upstream_model)

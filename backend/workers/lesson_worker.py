@@ -9,6 +9,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.exc import DBAPIError
 
 from ..core.config import Config
+from ..core.ai_trace import capture_model_trace
 from ..core.lesson import build_lesson_content, build_lesson_prompt
 from ..db.connection import set_user_context
 from ..db.lesson_context import load_lesson_job_context
@@ -67,7 +68,8 @@ def process_lesson_job(engine, job, config: Config, space_id: UUID) -> UUID:
 
     fragments = [hit["parent_text"] for hit in hits]
     prompt = build_lesson_prompt(context, fragments)
-    answer = chat_completion(lesson_config, prompt, max_tokens=1500)
+    with capture_model_trace() as trace:
+        answer = chat_completion(lesson_config, prompt, max_tokens=1500)
     content = build_lesson_content(answer, fragments=fragments).model_dump()
     body = json.dumps(
         {"messages": [{"role": "user", "content": prompt}]}, ensure_ascii=False
@@ -79,6 +81,11 @@ def process_lesson_job(engine, job, config: Config, space_id: UUID) -> UUID:
                 job.id, job.lease_token, body, cast(generation_sources_for_hits(hits), JSONB)
             ))
         )
+        if trace:
+            connection.execute(select(func.app.record_job_model_trace(
+                job.id, job.lease_token,
+                cast([item.model_dump() for item in trace], JSONB),
+            )))
         return connection.scalar(
             select(func.app.publish_lesson_job(
                 job.id, job.lease_token, request_id, uuid4(), context.node.label, cast(content, JSONB)

@@ -8,6 +8,7 @@ from typing import Any
 import requests
 
 from ..core.config import Config
+from ..core.ai_trace import record_model_call
 from .personal_completion import personal_completion
 
 
@@ -22,6 +23,8 @@ def chat_completion(
     response_format: dict[str, str] | None = None,
 ) -> str:
     selected = model or config.model_llm
+    requested = config.requested_model or selected
+    reason = config.fallback_reason
     if config.provider_api_key:
         if selected != config.model_llm:
             raise ValueError("Modelo incompatible con la credencial seleccionada")
@@ -30,10 +33,15 @@ def chat_completion(
                 selected, config.provider_api_key, prompt, temperature=temperature,
                 max_tokens=max_tokens, timeout=timeout, response_format=response_format,
             )
-            return re.sub(r"<think>.*?</think>", "", content, flags=re.DOTALL).strip()
+            answer = re.sub(r"<think>.*?</think>", "", content, flags=re.DOTALL).strip()
+            if not answer:
+                raise ValueError("Respuesta vacía del proveedor")
+            record_model_call(requested, getattr(content, "model", selected), reason)
+            return answer
         except (requests.RequestException, ValueError, KeyError):
             # Never forward the personal credential to the local gateway.
             selected = "chat-principal"
+            reason = "provider_failed"
     headers = {"Content-Type": "application/json"}
     if config.gateway_api_key:
         headers["Authorization"] = f"Bearer {config.gateway_api_key}"
@@ -61,7 +69,23 @@ def chat_completion(
         raise ValueError("El AI gateway retornó una respuesta inválida")
     if body["choices"][0].get("finish_reason") == "length":
         raise ValueError("La respuesta del AI gateway quedó incompleta por límite de tokens.")
-    return re.sub(r"<think>.*?</think>", "", content, flags=re.DOTALL).strip()
+    answer = re.sub(r"<think>.*?</think>", "", content, flags=re.DOTALL).strip()
+    if not answer:
+        raise ValueError("Respuesta vacía del gateway")
+    actual = body.get("model")
+    if not isinstance(actual, str) or not actual:
+        actual = selected
+    headers = getattr(response, "headers", {})
+    fallback_count = headers.get("x-litellm-attempted-fallbacks", "0")
+    if selected != "chat-principal" and (
+        "qwen" in actual.lower() or "ollama" in actual.lower()
+        or str(fallback_count).isdigit() and int(fallback_count) > 0
+    ):
+        reason = reason or "gateway_fallback"
+        if actual == selected:
+            actual = "chat-principal"
+    record_model_call(requested, actual, reason)
+    return answer
 
 
 def generate_answer(config: Config, question: str, documents: list[dict[str, Any]]) -> str:

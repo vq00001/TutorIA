@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, model_validator
 
 from ...core.config import Config
+from ...core.ai_trace import capture_model_trace
 from ...integrations.user_ai import resolve_user_config, user_ai_scope
 from ...db.connection import set_user_context, transaction
 from ...db.courses import get_member_course
@@ -155,7 +156,7 @@ def _generate_preview(
 
     deadline = monotonic() + _PREVIEW_TIMEOUT_SECONDS
     try:
-        with user_ai_scope(config):
+        with user_ai_scope(config), capture_model_trace() as trace:
             result = generate_graph_preview(
                 sources,
                 config,
@@ -179,4 +180,4 @@ def _generate_preview(
             "GRAPH_PREVIEW_INVALID_MODEL_RESPONSE",
             "El modelo devolvió una respuesta inválida.",
         )
-    return PreviewResponse(data=result)
+    return PreviewResponse(data=result.model_copy(update={"model_trace": trace}))

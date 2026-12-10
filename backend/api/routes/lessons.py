@@ -82,4 +82,4 @@ def lessons_request(
     row = get_generated_material(connection, courseId, result.material_id)
     if row is None or row.status != "active":
         return error_response(404, "MATERIAL_NOT_FOUND", "Material no encontrado.")
-    return material_response(courseId, row)
+    return material_response(courseId, row, connection)

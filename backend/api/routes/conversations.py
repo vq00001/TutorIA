@@ -11,6 +11,8 @@ from pydantic import AwareDatetime, BaseModel, Field, field_validator
 from sqlalchemy.exc import DBAPIError
 
 from ...core.config import Config
+from ...core.ai_trace import ModelTrace, capture_model_trace
+from .model_trace import read_model_trace
 from ...integrations.user_ai import requested_model, resolve_user_config
 from ...db.citations import list_message_citations
 from ...db.conversations import (
@@ -83,6 +85,7 @@ class Message(BaseModel):
     generationId: UUID | None
     createdAt: datetime
     sourceDocuments: list[dict] = Field(default_factory=list)
+    modelTrace: list[ModelTrace] = Field(default_factory=list)
 
 
 class History(BaseModel):
@@ -109,6 +112,7 @@ class DirectMessage(BaseModel):
     createdAt: datetime
     usedDocuments: bool = False
     sourceDocuments: list = Field(default_factory=list)
+    modelTrace: list[ModelTrace] = Field(default_factory=list)
 
 
 class DirectConversation(BaseModel):
@@ -151,6 +155,7 @@ def _message(connection, row) -> Message:
         status=row.status,
         inReplyTo=row.in_reply_to,
         generationId=row.generation_id,
+        modelTrace=read_model_trace(connection, row.generation_id) if row.role == "assistant" else [],
         createdAt=row.created_at,
         sourceDocuments=[
             {
@@ -185,7 +190,8 @@ def conversations_direct(
 
     try:
         config = resolve_user_config(connection, Config.from_env())
-        answer = chat_completion(config, payload.question, timeout=180)
+        with capture_model_trace() as trace:
+            answer = chat_completion(config, payload.question, timeout=180)
         if not answer:
             raise ValueError("EMPTY_MODEL_RESPONSE")
     except (requests.RequestException, ValueError, KeyError, TypeError):
@@ -201,7 +207,7 @@ def conversations_direct(
             title=payload.question[:80],
             messages=[
                 DirectMessage(id=uuid4(), role="user", content=payload.question, createdAt=now),
-                DirectMessage(id=uuid4(), role="assistant", content=answer, createdAt=now),
+                DirectMessage(id=uuid4(), role="assistant", content=answer, createdAt=now, modelTrace=trace),
             ],
             createdAt=now,
             updatedAt=now,

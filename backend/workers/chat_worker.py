@@ -14,6 +14,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.exc import SQLAlchemyError
 
 from ..core.config import Config
+from ..core.ai_trace import capture_model_trace
 from ..db.connection import set_user_context
 from ..db.jobs import claim_job, fail_job, recover_jobs, renew_job_lease
 from ..db.vector_search import generation_sources_for_hits, search_course_chunks
@@ -138,7 +139,8 @@ def process_job(engine, job, config: Config, space_id: UUID) -> None:
         f"Pregunta: {question}\n\n"
         f"Contexto documental:\n{context or '(No se encontraron chunks relevantes.)'}"
     )
-    answer = chat_completion(chat_config, prompt, temperature=0, max_tokens=500, timeout=180)
+    with capture_model_trace() as trace:
+        answer = chat_completion(chat_config, prompt, temperature=0, max_tokens=500, timeout=180)
     body = json.dumps(
         {"messages": [{"role": "user", "content": prompt}]}, ensure_ascii=False
     ).encode()
@@ -163,6 +165,11 @@ def process_job(engine, job, config: Config, space_id: UUID) -> None:
                 )
             )
         )
+        if trace:
+            connection.execute(select(func.app.record_job_model_trace(
+                job.id, job.lease_token,
+                cast([item.model_dump() for item in trace], JSONB),
+            )))
         connection.scalar(
             select(
                 func.app.publish_chat_job(

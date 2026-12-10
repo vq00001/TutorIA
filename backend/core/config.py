@@ -53,6 +53,8 @@ class Config:
     gateway_api_key: str = ""
     model_llm_revision: str = "unspecified"
     provider_api_key: str | None = field(default=None, repr=False)
+    requested_model: str | None = None
+    fallback_reason: str | None = None
 
     @classmethod
     def from_env(cls) -> Config:

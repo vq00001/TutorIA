@@ -142,8 +142,31 @@ def install_job_results(conn: Connection) -> None:
         signature = f"app.{name}(uuid, uuid, {types})"
         conn.exec_driver_sql(f"REVOKE ALL ON FUNCTION {signature} FROM PUBLIC, tutoria_api")
         conn.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {signature} TO tutoria_worker")
+    _install_model_trace_write(conn)
     _install_lesson_job_read(conn)
     _install_job_cleanup(conn)
+
+
+def _install_model_trace_write(conn: Connection) -> None:
+    conn.exec_driver_sql("""
+        CREATE OR REPLACE FUNCTION app.record_job_model_trace(jid uuid, token uuid, trace jsonb)
+        RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+        AS $$
+        DECLARE job app.jobs := app.lock_job_result(
+            jid, token, ARRAY['generate_chat', 'generate_lesson']
+        );
+        BEGIN
+            IF jsonb_typeof(trace) IS DISTINCT FROM 'array' OR jsonb_array_length(trace) <> 1 THEN
+                RAISE EXCEPTION 'INVALID_MODEL_TRACE' USING ERRCODE = '22023';
+            END IF;
+            UPDATE app.generation_runs SET model_trace = trace
+            WHERE id = job.target_id AND user_id = job.requested_by AND course_id = job.course_id;
+        END
+        $$
+    """)
+    signature = "app.record_job_model_trace(uuid, uuid, jsonb)"
+    conn.exec_driver_sql(f"REVOKE ALL ON FUNCTION {signature} FROM PUBLIC, tutoria_api")
+    conn.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {signature} TO tutoria_worker")
 
 
 def _install_lesson_job_read(conn: Connection) -> None:
