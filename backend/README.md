@@ -561,3 +561,22 @@ El borrado directo de documentos genera un comprobante pendiente de copia extern
 misma transacción. Exporta estos comprobantes por el mismo mecanismo que las solicitudes
 de purga. La copia externa debe incluirlos antes de dar por verificado el registro del
 período cubierto por un respaldo.
+
+### Selección de proveedor de IA
+
+LiteLLM ofrece los alias exclusivos `chat-openai`, `chat-gemini` y
+`chat-anthropic`, con fallback a `chat-principal` (Qwen local).
+Los alias históricos `chat-online` y `chat-premium` siguen disponibles,
+pero no deben usarse para seleccionar un proveedor personal.
+El alias `embeddings` mantiene su modelo independiente.
+
+Las credenciales de entorno siguen siendo globales. Antes de habilitar
+credenciales personales por solicitud, verificar la versión de la imagen
+de LiteLLM y su aislamiento entre solicitudes concurrentes. El aviso
+[GHSA-m8fp-3f3g-j5p7](https://github.com/BerriAI/litellm/security/advisories/GHSA-m8fp-3f3g-j5p7)
+documenta contaminación entre usuarios en versiones anteriores a 1.103.0.
+No habilitar overrides de endpoints (`api_base` o `base_url`) desde usuarios.
+
+Pruebas estáticas: `python -m unittest backend.tests.test_ai_gateway_config -v`
+(desde la raíz, con PyYAML instalado). Las pruebas de gateway real están
+en `backend/tests/test_ai_gateway.py`.

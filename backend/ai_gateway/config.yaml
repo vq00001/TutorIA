@@ -6,8 +6,28 @@ model_list:
       api_base: http://ollama:11434
       think: false
 
-  # ---------- Alias opcional para proveedores externos ----------
-  # Requiere configurar las claves correspondientes antes de usarlo.
+  # ---------- Alias exclusivos para proveedores externos ----------
+  # Las claves de entorno permiten seguir usando el gateway en modo global.
+  - model_name: chat-openai
+    litellm_params:
+      model: openai/gpt-4o-mini
+      api_key: os.environ/OPENAI_API_KEY
+      rpm: 60
+      tpm: 100000
+
+  - model_name: chat-gemini
+    litellm_params:
+      model: gemini/gemini-2.0-flash
+      api_key: os.environ/GEMINI_API_KEY
+      rpm: 60
+
+  - model_name: chat-anthropic
+    litellm_params:
+      model: anthropic/claude-sonnet-4-5
+      api_key: os.environ/ANTHROPIC_API_KEY
+
+  # Alias históricos: conservar compatibilidad con configuraciones existentes.
+  # No usarlos para seleccionar un proveedor específico por usuario.
   - model_name: chat-online
     litellm_params:
       model: openai/gpt-4o-mini
@@ -44,6 +64,9 @@ router_settings:
   cooldown_time: 30                  # segundos fuera de rotación
   retry_after: 1
   fallbacks:
+    - chat-openai: ["chat-principal"]
+    - chat-gemini: ["chat-principal"]
+    - chat-anthropic: ["chat-principal"]
     - chat-online: ["chat-principal"]
     - chat-premium: ["chat-principal"]
   context_window_fallbacks:

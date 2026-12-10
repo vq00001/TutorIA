@@ -8,14 +8,14 @@ Dos grupos:
 2. TestGatewayLive (integración): necesitan el stack levantado
    (`docker compose up -d ollama litellm`). Verifican que el tráfico pasa
    realmente por LiteLLM y que, sin API keys de OpenAI/Gemini, el alias
-   `chat-principal` cae al modelo local (Ollama).
+   los alias externos caen al modelo local (Ollama).
    Si el gateway no responde, se omiten automáticamente.
 
 Ejecución (desde la raíz del repo):
 
-    python -m unittest backend.tests.test_gateway -v
+    python -m unittest backend.tests.test_ai_gateway -v
     # o, si usas pytest:
-    pytest backend/tests/test_gateway.py -v -s
+    pytest backend/tests/test_ai_gateway.py -v -s
 """
 
 from __future__ import annotations
@@ -147,7 +147,10 @@ class TestGatewayLive(unittest.TestCase):
         response = requests.get(f"{self.base}/v1/models", headers=self.auth, timeout=10)
         self.assertEqual(response.status_code, 200, response.text)
         ids = {item["id"] for item in response.json()["data"]}
-        for alias in ("chat-principal", "chat-premium", "local-llama", "embeddings"):
+        for alias in (
+            "chat-principal", "chat-openai", "chat-gemini", "chat-anthropic",
+            "chat-online", "chat-premium", "local-llama", "embeddings",
+        ):
             self.assertIn(alias, ids)
 
     def test_request_is_handled_by_litellm(self):
@@ -162,39 +165,24 @@ class TestGatewayLive(unittest.TestCase):
         )
 
     def test_fallback_to_local_model_when_no_provider_keys(self):
-        """Sin OPENAI_API_KEY ni GEMINI_API_KEY, chat-principal debe usar Ollama."""
-        if os.getenv("OPENAI_API_KEY") or os.getenv("GEMINI_API_KEY"):
-            self.skipTest(
-                "OPENAI_API_KEY o GEMINI_API_KEY están definidas en el entorno/.env; "
-                "vacíalas y reinicia litellm para probar el fallback."
-            )
-
-        response = self._chat("chat-principal")
-        self.assertEqual(response.status_code, 200, response.text)
-
-        body = response.json()
-        served_model = str(body.get("model", "")).lower()
-        api_base = response.headers.get("x-litellm-model-api-base", "").lower()
-        fallbacks = response.headers.get("x-litellm-attempted-fallbacks", "0")
-
-        print(
-            f"\n[fallback] model={served_model!r} api_base={api_base!r} "
-            f"attempted_fallbacks={fallbacks!r}"
-        )
-
-        self.assertNotIn("gpt", served_model, "Respondió OpenAI, no el modelo local")
-        self.assertNotIn("gemini", served_model, "Respondió Gemini, no el modelo local")
-
-        used_local = (
-            "qwen" in served_model
-            or "ollama" in api_base
-            or (fallbacks.isdigit() and int(fallbacks) >= 1)
-        )
-        self.assertTrue(
-            used_local,
-            f"No hay evidencia de que se usó el modelo local. body.model={served_model!r}, "
-            f"api_base={api_base!r}, attempted_fallbacks={fallbacks!r}",
-        )
+        """Solicita cada alias externo sin credenciales globales y comprueba el fallback."""
+        providers = {
+            "chat-openai": "OPENAI_API_KEY",
+            "chat-gemini": "GEMINI_API_KEY",
+            "chat-anthropic": "ANTHROPIC_API_KEY",
+        }
+        for alias, key in providers.items():
+            with self.subTest(alias=alias):
+                if os.getenv(key):
+                    self.skipTest(f"Vacía {key} y reinicia LiteLLM para probar el fallback.")
+                response = self._chat(alias)
+                self.assertEqual(response.status_code, 200)
+                served_model = str(response.json().get("model", "")).lower()
+                api_base = response.headers.get("x-litellm-model-api-base", "").lower()
+                self.assertTrue(
+                    "qwen" in served_model or "ollama" in api_base,
+                    f"No se confirmó el fallback local para {alias}.",
+                )
 
     def test_generate_answer_end_to_end_through_gateway(self):
         """El flujo real de la app (generate_answer) obtiene respuesta vía gateway."""
