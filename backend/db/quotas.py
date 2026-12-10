@@ -151,6 +151,16 @@ def _install_generation_quota(conn: Connection) -> None:
             END IF;
             INSERT INTO app.quota_user_locks AS guard (user_id) VALUES (NEW.user_id)
             ON CONFLICT (user_id) DO UPDATE SET revision = guard.revision + 1;
+            -- Si no hay worker (caído o arrancando) nadie vence los jobs, y una
+            -- generación encolada ocuparía la cuota para siempre. Se vencen aquí los
+            -- jobs de este usuario con el plazo cumplido; el trigger fail_job_generation
+            -- marca su generación como fallida y la cuota se libera.
+            UPDATE app.jobs SET state = 'failed', error_code = 'DEADLINE_EXCEEDED',
+                lease_token = NULL, locked_by = NULL, lease_until = NULL
+            WHERE requested_by = NEW.user_id
+              AND kind IN ('generate_chat', 'generate_exam', 'generate_lesson')
+              AND state IN ('queued', 'running')
+              AND deadline_at <= clock_timestamp();
             SELECT max_active_generations INTO STRICT maximum
             FROM app.quota_limits WHERE version = 'v1';
             SELECT count(*) INTO active_count FROM app.generation_runs
