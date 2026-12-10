@@ -42,6 +42,7 @@ from .restore import install_restore
 from .retention import install_retention
 from .sessions import install_sessions
 from .study_sessions import install_study_sessions
+from .user_ai_settings import install_user_ai_settings
 from .users import install_users
 from .vector_search import install_vector_search
 
@@ -57,6 +58,7 @@ def initialize(connection: Connection, *, role_passwords: dict[str, str] | None 
     connection.exec_driver_sql("REVOKE ALL ON SCHEMA app FROM PUBLIC")
     connection.exec_driver_sql("GRANT USAGE ON SCHEMA app TO tutoria_api, tutoria_worker")
     install_users(connection)
+    install_user_ai_settings(connection)
     install_sessions(connection)
     install_account_tokens(connection)
     install_courses(connection)

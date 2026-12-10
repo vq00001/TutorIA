@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pydantic.alias_generators import to_camel
 
 from backend.core.config import Config
+from backend.core.ai_trace import ModelTrace
 from backend.rag.chunking import chunk_text, count_tokens
 
 from .concepts import extract_candidates
@@ -93,6 +94,7 @@ class PreviewStages(PreviewModel):
 class GraphPreview(PreviewModel):
     schema_version: int = 1
     model: str
+    model_trace: list[ModelTrace] = Field(default_factory=list)
     inputs: list[PreviewInput]
     parameters: PreviewParameters
     stages: PreviewStages

@@ -18,6 +18,9 @@ from ...db.personal_graph import (
 )
 from ...db.sessions import get_session_user
 from ...knowledge_graph.learning_gaps import infer_gaps, normalized
+from ...core.config import Config
+from ...core.ai_trace import capture_model_trace
+from ...integrations.user_ai import resolve_user_config, user_ai_scope
 from ...knowledge_graph.study_order import NodeKey, PrerequisiteCycle, topological_study_order
 from .dependencies import (
     AuthenticatedConnection,
@@ -80,6 +83,7 @@ def learning_gaps_preview(courseId: UUID, payload: GapRequest, token: BearerToke
                 403, "GAP_PREVIEW_FORBIDDEN", "La clase no admite esta operación."
             )
         concepts = list_concepts(connection, courseId)
+        config = resolve_user_config(connection, Config.from_env())
 
     if (
         not concepts
@@ -103,7 +107,8 @@ def learning_gaps_preview(courseId: UUID, payload: GapRequest, token: BearerToke
         for score in payload.results
     }
     try:
-        inferred = infer_gaps(nodes, scores, payload.threshold)
+        with user_ai_scope(config), capture_model_trace() as trace:
+            inferred = infer_gaps(nodes, scores, payload.threshold)
         recommendations = [
             GapRecommendation(
                 target_concept_id=ids_by_ref[item["target_ref"]],
@@ -128,6 +133,7 @@ def learning_gaps_preview(courseId: UUID, payload: GapRequest, token: BearerToke
                 new_nodes=[NewGapNode.model_validate(node) for node in inferred["new_nodes"]],
                 recommendations=recommendations,
                 discarded=inferred["discarded"],
+                model_trace=trace,
             )
         )
     except requests.exceptions.Timeout:

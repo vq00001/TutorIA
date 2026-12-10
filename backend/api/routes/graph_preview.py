@@ -6,9 +6,12 @@ from uuid import UUID
 
 import requests
 from fastapi import APIRouter, File, Form, UploadFile
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, model_validator
 
 from ...core.config import Config
+from ...core.ai_trace import capture_model_trace
+from ...integrations.user_ai import resolve_user_config, user_ai_scope
 from ...db.connection import set_user_context, transaction
 from ...db.courses import get_member_course
 from ...db.processing import get_graph_document_chunks
@@ -50,9 +53,9 @@ class PreviewResponse(BaseModel):
     responses={code: {"model": ErrorResponse} for code in (401, 403, 404, 422, 502, 503, 504)},
 )
 def graph_preview(courseId: UUID, payload: PreviewRequest, token: BearerToken):
-    denied = _authorize_preview(courseId, token)
-    if denied is not None:
-        return denied
+    config = _authorize_preview(courseId, token)
+    if isinstance(config, JSONResponse):
+        return config
     sources: list[TextSource | ProcessedSource] = list(payload.sources)
     if payload.documentIds:
         total = sum(len(source.text) for source in payload.sources)
@@ -77,6 +80,7 @@ def graph_preview(courseId: UUID, payload: PreviewRequest, token: BearerToken):
                 ))
     return _generate_preview(
         sources,
+        config=config,
         target_concepts=payload.targetConcepts,
         include_prerequisites=payload.includePrerequisites,
     )
@@ -95,9 +99,9 @@ def graph_preview_pdf(
     file: Annotated[UploadFile, File()],
     targetConcepts: Annotated[int | None, Form(ge=1)] = None,
 ):
-    denied = _authorize_preview(courseId, token)
-    if denied is not None:
-        return denied
+    config = _authorize_preview(courseId, token)
+    if isinstance(config, JSONResponse):
+        return config
 
     filename = file.filename or ""
     mime = (file.content_type or "").split(";", 1)[0].strip().lower()
@@ -127,7 +131,7 @@ def graph_preview_pdf(
             "El texto convertido supera los 200 000 caracteres.",
         )
     source = TextSource(source_id="uploaded-pdf", title=filename, text=text)
-    return _generate_preview([source], target_concepts=targetConcepts, include_prerequisites=True)
+    return _generate_preview([source], config=config, target_concepts=targetConcepts, include_prerequisites=True)
 
 
 def _authorize_preview(course_id: UUID, token: str):
@@ -143,21 +147,23 @@ def _authorize_preview(course_id: UUID, token: str):
             return error_response(
                 403, "GRAPH_PREVIEW_FORBIDDEN", "La clase no admite esta operación."
             )
+        return resolve_user_config(connection, Config.from_env())
 
 
 def _generate_preview(
-    sources: list[TextSource | ProcessedSource], *, target_concepts: int | None, include_prerequisites: bool
+    sources: list[TextSource | ProcessedSource], *, config: Config, target_concepts: int | None, include_prerequisites: bool
 ):
 
     deadline = monotonic() + _PREVIEW_TIMEOUT_SECONDS
     try:
-        result = generate_graph_preview(
-            sources,
-            Config.from_env(),
-            target_concepts=target_concepts,
-            include_prerequisites=include_prerequisites,
-            remaining=lambda: max(0.001, deadline - monotonic()),
-        )
+        with user_ai_scope(config), capture_model_trace() as trace:
+            result = generate_graph_preview(
+                sources,
+                config,
+                target_concepts=target_concepts,
+                include_prerequisites=include_prerequisites,
+                remaining=lambda: max(0.001, deadline - monotonic()),
+            )
     except requests.exceptions.Timeout:
         return error_response(
             504, "GRAPH_PREVIEW_TIMEOUT", "El modelo tardó demasiado en responder."
@@ -174,4 +180,4 @@ def _generate_preview(
             "GRAPH_PREVIEW_INVALID_MODEL_RESPONSE",
             "El modelo devolvió una respuesta inválida.",
         )
-    return PreviewResponse(data=result)
+    return PreviewResponse(data=result.model_copy(update={"model_trace": trace}))

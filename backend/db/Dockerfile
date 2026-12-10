@@ -23,5 +23,6 @@ COPY knowledge_graph/ ./knowledge_graph/
 COPY rag/ ./rag/
 COPY utilities/ ./utilities/
 COPY workers/ ./workers/
+COPY ai_gateway/config.yaml ./ai_gateway/config.yaml
 COPY tests/ ./tests/
 CMD ["python", "-m", "pytest"]

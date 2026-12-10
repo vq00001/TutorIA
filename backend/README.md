@@ -561,3 +561,56 @@ El borrado directo de documentos genera un comprobante pendiente de copia extern
 misma transacción. Exporta estos comprobantes por el mismo mecanismo que las solicitudes
 de purga. La copia externa debe incluirlos antes de dar por verificado el registro del
 período cubierto por un respaldo.
+
+### Selección de proveedor de IA
+
+LiteLLM ofrece los alias exclusivos `chat-openai`, `chat-gemini` y
+`chat-anthropic`, con fallback a `chat-principal` (Qwen local).
+Los alias históricos `chat-online` y `chat-premium` siguen disponibles,
+pero no deben usarse para seleccionar un proveedor personal.
+El alias `embeddings` mantiene su modelo independiente.
+
+Las credenciales de entorno siguen siendo globales. Antes de habilitar
+credenciales personales por solicitud, verificar la versión de la imagen
+de LiteLLM y su aislamiento entre solicitudes concurrentes. El aviso
+[GHSA-m8fp-3f3g-j5p7](https://github.com/BerriAI/litellm/security/advisories/GHSA-m8fp-3f3g-j5p7)
+documenta contaminación entre usuarios en versiones anteriores a 1.103.0.
+No habilitar overrides de endpoints (`api_base` o `base_url`) desde usuarios.
+
+Pruebas estáticas: `python -m unittest backend.tests.test_ai_gateway_config -v`
+(desde la raíz, con PyYAML instalado). Las pruebas de gateway real están
+en `backend/tests/test_ai_gateway.py`.
+
+### Preferencias de IA por usuario
+
+La tabla `app.user_ai_settings` se crea con `db-init`; una cuenta sin
+registro utiliza Qwen local. Las credenciales externas se cifran con
+Fernet mediante `AI_SETTINGS_ENCRYPTION_KEY`, compartida por backend y
+chat-worker. Genera una clave una sola vez y consérvala entre reinicios:
+
+```bash
+python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'
+```
+
+Guarda el resultado en `.env`, sin commitearlo. Cambiar esa clave impide
+descifrar las credenciales anteriores. Volver al proveedor local elimina
+la credencial almacenada. La API de persistencia devuelve solo metadatos;
+el acceso a la clave descifrada se reserva al uso interno.
+
+La generación autenticada usa la preferencia de cada cuenta. Para las
+credenciales personales, el adaptador HTTP consulta exclusivamente el
+proveedor seleccionado, sin registrarlas en el router compartido de LiteLLM.
+Qwen y los embeddings siguen usando la infraestructura local existente;
+si un proveedor externo falla, la generación recurre a Qwen sin enviarle
+la clave personal. En trabajos de chat y lección, se conserva el modelo
+solicitado y se recupera la clave al ejecutar el trabajo bajo la identidad
+del solicitante. Si cambió de proveedor, se utiliza Qwen.
+La generación de exámenes queda fuera del alcance de esta integración.
+
+Las generaciones de chat y lección almacenan `model_trace` al publicar
+el resultado bajo la reserva vigente. El campo `modelTrace` se devuelve
+en los mensajes, trabajos y materiales; las previsualizaciones también
+devuelven las llamadas realizadas (pueden utilizar más de un modelo).
+Cada entrada contiene `requestedModel`, `effectiveModel`,
+`fallbackUsed` y `fallbackReason`, sin credenciales ni prompts.
+Los resultados históricos sin trazabilidad devuelven una lista vacía.

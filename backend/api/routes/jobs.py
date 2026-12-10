@@ -6,7 +6,10 @@ from uuid import UUID
 
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
+from ...core.ai_trace import ModelTrace
+from .model_trace import read_model_trace
 
 from ...db.jobs import JobKind, get_job
 from .dependencies import AuthenticatedConnection, ErrorResponse, error_response
@@ -25,6 +28,7 @@ class JobData(BaseModel):
     deadlineAt: datetime
     errorCode: str | None
     createdAt: datetime
+    modelTrace: list[ModelTrace] = Field(default_factory=list)
 
 
 class JobResponse(BaseModel):
@@ -54,5 +58,7 @@ def jobs_detail(
             deadlineAt=row.deadline_at,
             errorCode=row.error_code,
             createdAt=row.created_at,
+            modelTrace=read_model_trace(connection, row.target_id)
+            if row.kind in ("generate_chat", "generate_lesson") else [],
         )
     )

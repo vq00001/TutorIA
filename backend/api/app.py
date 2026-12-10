@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 
 from .routes import (
     account,
+    ai_settings,
     auth,
     community,
     conversations,
@@ -56,6 +57,7 @@ async def invalid_session(_request: Request, _error: InvalidSession) -> JSONResp
 
 for router in (
     account.router,
+    ai_settings.router,
     auth.router,
     community.router,
     conversations.router,

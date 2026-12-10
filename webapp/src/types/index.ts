@@ -2,6 +2,7 @@ import type { ChartPayload } from './charts'
 
 export * from './charts'
 export * from './chat.ts'
+export * from './ai'
 
 export type ThemePreference = 'system' | 'latte' | 'mocha'
 export type ResolvedTheme = Exclude<ThemePreference, 'system'>

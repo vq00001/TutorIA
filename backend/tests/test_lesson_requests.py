@@ -6,6 +6,7 @@ from time import monotonic, sleep
 from uuid import uuid4
 
 import pytest
+from cryptography.fernet import Fernet
 from sqlalchemy import delete, func, insert, select, text, update
 from pydantic import ValidationError
 from sqlalchemy.exc import DBAPIError
@@ -26,6 +27,7 @@ from backend.db.personal_graph import create_personal_node
 from backend.db.processing import register_embedding_space
 from backend.db.purge import delete_private_data
 from backend.db.users import users
+from backend.db.user_ai_settings import get_current_ai_settings, save_current_ai_settings
 from backend.workers import lesson_worker
 
 from .test_courses import _as_user, _user
@@ -40,7 +42,7 @@ def _request(conn, course, node, *, origin="course"):
         origin=origin,
         deadline_at=datetime.now(timezone.utc) + timedelta(minutes=5),
         provider="ai_gateway",
-        model_name="test",
+        model_name=get_current_ai_settings(conn).model,
         model_revision="v1",
         prompt_version="v1",
     )
@@ -98,6 +100,8 @@ def test_lesson_requests_are_private_and_reuse_pending_and_ready(
         _publish(postgres, run, fragment, [fragment], [(0, fragment, [1.0, 0.0])])
 
     _as_user(postgres, student)
+    monkeypatch.setenv("AI_SETTINGS_ENCRYPTION_KEY", Fernet.generate_key().decode())
+    save_current_ai_settings(postgres, provider="openai", api_key="lesson-test-key")
     pending = _request(postgres, course, concept)
     assert pending.job_id is not None and pending.material_id is None
     assert _request(postgres, course, concept) == pending
@@ -108,9 +112,11 @@ def test_lesson_requests_are_private_and_reuse_pending_and_ready(
     markdown = "## Explicación\nUna derivada mide cambios."
     calls = []
 
-    def respond(config, prompt, *, model, max_tokens):
+    def respond(config, prompt, *, max_tokens):
         calls.append(prompt)
-        assert model == "test"
+        assert config.model_llm == "chat-openai"
+        assert config.provider_api_key == "lesson-test-key"
+        assert max_tokens == 1500
         assert "Derivadas" in prompt
         assert (fragment in prompt) is with_sources
         return markdown

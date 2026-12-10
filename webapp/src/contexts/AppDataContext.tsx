@@ -98,6 +98,7 @@ const adaptAssistantMessage = (dto: MessageDto): ChatMessage => ({
   createdAt: new Date(dto.createdAt),
   parts: [{ type: 'markdown', content: dto.content }],
   sourceDocuments: dto.sourceDocuments ?? [],
+  modelTrace: dto.modelTrace ?? [],
 })
 
 // Provider

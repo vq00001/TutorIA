@@ -4,7 +4,7 @@ import json
 import unicodedata
 from pathlib import Path
 
-from backend.core.config import Config
+from backend.integrations.user_ai import active_ai_config
 from backend.integrations.llm import chat_completion
 
 
@@ -53,7 +53,7 @@ def load_inputs(nodes_path: Path, scores_path: Path):
 
 
 def model_json(system, data):
-    config = Config.from_env()
+    config = active_ai_config()
     content = chat_completion(
         config,
         f"{system}\n\nDatos:\n{json.dumps(data, ensure_ascii=False)}",
