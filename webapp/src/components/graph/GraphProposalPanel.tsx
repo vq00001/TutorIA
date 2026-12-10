@@ -1,3 +1,4 @@
+import { ModelFallbackNotice } from '../ui/ModelFallbackNotice'
 import { applyCourseGraph, previewCourseGraph, previewCourseGraphPdf, type GraphProposal } from '../../services/databaseApi'
 import { useState, type FormEvent } from 'react'
 import type { MaterialFile } from '../../types'
@@ -140,6 +141,7 @@ export function GraphProposalPanel({
     </form>
     {error && <p role="alert">{error}</p>}
     {proposal && <div>
+      <ModelFallbackNotice trace={proposal.modelTrace} />
       <h3>Propuesta: {proposal.nodes.length} conceptos y {proposal.edges.length} relaciones</h3>
       <ol>{proposal.nodes.map((node) => <li key={node.ref}><strong>{node.ref}: {node.label}</strong> — {node.description}</li>)}</ol>
       <h3>Dependencias propuestas</h3>

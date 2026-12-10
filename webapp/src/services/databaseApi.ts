@@ -12,6 +12,7 @@ import type {
   JsonApiResponse,
   MaterialDto,
   MessageDto,
+  ModelTrace,
   NewCourse,
   StudentProfile,
 } from '../types'
@@ -26,6 +27,7 @@ export const CHAT_HISTORY_LIMIT = 8
 export interface GraphProposal {
   schemaVersion: number
   model: string
+  modelTrace?: ModelTrace[]
   inputs: { sourceId: string; title: string; fragmentCount: number }[]
   parameters: { targetConcepts: number | null; includePrerequisites: boolean }
   stages: { extraction: string; consolidation: string; prerequisites: string }
@@ -160,6 +162,7 @@ interface ApiMessage {
   createdAt: string
   inReplyTo?: string | null
   sourceDocuments: import('../types').SourceDocumentDto[] | null
+  modelTrace?: ModelTrace[]
 }
 
 interface ConversationPage {
@@ -225,6 +228,7 @@ function asChatMessage(message: ApiMessage, conversationId?: string): ChatMessag
     createdAt: message.createdAt,
     parts: [{ type: 'markdown', content: message.content }],
     sourceDocuments: message.sourceDocuments ?? [],
+    modelTrace: message.modelTrace ?? [],
   }
 }
 

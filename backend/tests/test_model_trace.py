@@ -91,3 +91,18 @@ def test_job_trace_requires_current_lease_and_is_private(postgres):
     assert [item.model_dump() for item in read_model_trace(postgres, job.target_id)] == trace
     _role(postgres, peer)
     assert read_model_trace(postgres, job.target_id) == []
+
+
+def test_http_provider_error_is_diagnostic_without_secret(caplog):
+    config = replace(_config(), model_llm="chat-openai", provider_api_key="secret")
+    response = requests.Response()
+    response.status_code = 404
+    response._content = b'{"error":{"code":"model_not_found","message":"secret"}}'
+    error = requests.HTTPError("secret", response=response)
+    with capture_model_trace() as trace:
+        with patch.object(llm, "personal_completion", side_effect=error):
+            with patch("requests.post", return_value=_gateway()):
+                assert llm.chat_completion(config, "question") == "local"
+    assert trace[0].fallbackReason == "model_not_found"
+    assert "http_status=404" in caplog.text
+    assert "secret" not in caplog.text

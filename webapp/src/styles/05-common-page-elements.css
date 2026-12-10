@@ -122,3 +122,18 @@
 .course-delete-confirm { display: flex; flex-wrap: wrap; gap: 7px; }
 @media (max-width: 760px) { .course-destination-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .course-hero { padding: 22px; } .course-hero h1 { font-size: 25px; } }
 @media (max-width: 480px) { .course-destination-grid { grid-template-columns: 1fr; } .course-destination-card { min-height: 150px; } .course-settings-panel { padding: 21px; } .course-hero-meta { flex-wrap: wrap; gap: 10px 16px; } }
+
+.model-fallback-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 8px 0;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--yellow) 35%, var(--border));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--yellow) 8%, var(--surface));
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.model-fallback-notice svg { flex: 0 0 auto; margin-top: 2px; color: var(--yellow); }

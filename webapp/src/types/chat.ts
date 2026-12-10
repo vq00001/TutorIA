@@ -1,4 +1,5 @@
 import type { ChartPayload } from "./charts"
+import type { ModelTrace } from "./ai"
 
 // DESDE EL BACKEND
 
@@ -18,6 +19,7 @@ export interface MessageDto {
   createdAt: string
   usedDocuments: boolean | null
   sourceDocuments: SourceDocumentDto[] | null
+  modelTrace?: ModelTrace[]
   inReplyTo?: string | null
 }
 
@@ -56,6 +58,7 @@ export interface ChatMessage {
   processingAttachments?: boolean
   isError?: boolean
   sourceDocuments?: SourceDocumentDto[]
+  modelTrace?: ModelTrace[]
 }
 
 export type ChatMessageDto = Omit<ChatMessage, 'createdAt'> & {

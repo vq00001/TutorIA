@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from typing import Any
 
@@ -10,6 +11,8 @@ import requests
 from ..core.config import Config
 from ..core.ai_trace import record_model_call
 from .personal_completion import personal_completion
+
+logger = logging.getLogger(__name__)
 
 
 def chat_completion(
@@ -38,10 +41,30 @@ def chat_completion(
                 raise ValueError("Respuesta vacía del proveedor")
             record_model_call(requested, getattr(content, "model", selected), reason)
             return answer
-        except (requests.RequestException, ValueError, KeyError):
+        except (requests.RequestException, ValueError, KeyError) as exc:
+            # Do not log the exception text, response body, headers or credentials.
+            status = exc.response.status_code if isinstance(exc, requests.HTTPError) and exc.response is not None else None
+            code = None
+            if status is not None:
+                try:
+                    error = exc.response.json().get("error", {})
+                    candidate = error.get("code") if isinstance(error, dict) else None
+                    if isinstance(candidate, str) and candidate in {
+                        "model_not_found", "insufficient_quota", "invalid_api_key",
+                        "rate_limit_exceeded", "unsupported_parameter", "invalid_request_error",
+                    }:
+                        code = candidate
+                except (ValueError, AttributeError):
+                    pass
+            logger.warning(
+                "AI fallback: model=%s exception=%s http_status=%s provider_code=%s",
+                requested, type(exc).__name__, status, code,
+            )
             # Never forward the personal credential to the local gateway.
             selected = "chat-principal"
-            reason = "provider_failed"
+            reason = f"provider_http_{status}" if status is not None else "provider_failed"
+            if code is not None:
+                reason = code
     headers = {"Content-Type": "application/json"}
     if config.gateway_api_key:
         headers["Authorization"] = f"Bearer {config.gateway_api_key}"
@@ -84,6 +107,8 @@ def chat_completion(
         reason = reason or "gateway_fallback"
         if actual == selected:
             actual = "chat-principal"
+    if reason and not config.provider_api_key:
+        logger.warning("AI fallback: model=%s reason=%s", requested, reason)
     record_model_call(requested, actual, reason)
     return answer
 
