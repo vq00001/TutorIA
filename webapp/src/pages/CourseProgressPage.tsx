@@ -47,5 +47,5 @@ export function CourseProgressPage() {
   if (progressState === 'loading') return <div className="page-loading">Cargando tu progreso…</div>
   if (progressState === 'error') return <div className="load-error" role="alert">No se pudo cargar tu progreso. {progressError}</div>
 
-  return <ProgressOverview courseId={course.id} courseName={course.name} data={data ?? { concepts: [], recentExams: [] }} graph={graph} loadEvidence={loadEvidence} />
+  return <ProgressOverview courseId={course.id} courseName={course.name} data={data ?? { concepts: [], recentExams: [], skipped: 0 }} graph={graph} loadEvidence={loadEvidence} />
 }

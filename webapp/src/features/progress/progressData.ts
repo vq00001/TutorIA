@@ -4,7 +4,6 @@ export type MasteryLevel = 'unknown' | 'reinforce' | 'developing' | 'mastered'
 export interface ConceptProgress {
   id: string
   label: string
-  parentId: string | null
   score: number
   evidenceCount: number
   /** Evidencia de exámenes retirados: cuenta para el dominio, pero ya no se puede revisar. */
@@ -28,7 +27,14 @@ export interface RecentExamResult {
   conceptsEvaluated: number
   conceptIds: string[]
 }
-export interface ProgressViewData { concepts: ConceptProgress[]; recentExams: RecentExamResult[] }
+export interface ProgressViewData {
+  concepts: ConceptProgress[]
+  recentExams: RecentExamResult[]
+  /** Registros descartados por venir incompletos o inválidos. */
+  skipped: number
+  /** Presente si los exámenes recientes no se pudieron cargar; el resto de la vista sigue. */
+  recentExamsError?: string
+}
 export interface ProgressSummary {
   total: number
   evaluated: number
@@ -61,70 +67,93 @@ function nonNegativeInteger(value: unknown, field: string): number {
   if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) throw new Error('Dato inválido: ' + field)
   return value
 }
-/** Valida y normaliza los datos locales que alimentan esta vista de previsualización. */
-export function parseProgressViewData(input: unknown): ProgressViewData {
-  if (!isRecord(input) || !Array.isArray(input.concepts) || !Array.isArray(input.recentExams)) throw new Error('Formato de progreso inválido')
-  if (input.concepts.length > 500 || input.recentExams.length > 50) throw new Error('La vista excede el máximo de registros permitido')
-  const ids = new Set<string>()
-  const concepts = input.concepts.map((item, index): ConceptProgress => {
-    if (!isRecord(item)) throw new Error('Concepto inválido en la posición ' + index)
-    const id = validText(item.id, 'concept.id', 100)
-    const label = validText(item.label, 'concept.label')
-    const parentId = item.parentId === null ? null : validText(item.parentId, 'concept.parentId', 100)
-    const score = boundedNumber(item.score, 'concept.score', 0, 1)
-    const evidenceCount = nonNegativeInteger(item.evidenceCount, 'concept.evidenceCount')
-    const retiredEvidenceCount = item.retiredEvidenceCount === undefined ? 0 : nonNegativeInteger(item.retiredEvidenceCount, 'concept.retiredEvidenceCount')
-    const evidenceExamCount = item.evidenceExamCount === undefined ? 0 : nonNegativeInteger(item.evidenceExamCount, 'concept.evidenceExamCount')
-    const description = item.description === undefined ? '' : item.description
-    if (typeof description !== 'string' || description.length > 2000) throw new Error('Dato inválido: concept.description')
-    if (typeof item.level !== 'string' || !levels.has(item.level as MasteryLevel)) throw new Error('Nivel de dominio inválido')
-    const level = item.level as MasteryLevel
-    if ((level === 'unknown' && evidenceCount !== 0) || (level !== 'unknown' && evidenceCount === 0)) throw new Error('Evidencia incompatible con el nivel de dominio')
-    if (ids.has(id)) throw new Error('Identificador de concepto duplicado')
-    ids.add(id)
-    return { id, label, parentId, score, evidenceCount, retiredEvidenceCount, evidenceExamCount, level, description: description.trim() }
-  })
-  const conceptsById = new Map(concepts.map((concept) => [concept.id, concept]))
-  concepts.forEach((concept) => {
-    if (concept.parentId !== null && !conceptsById.has(concept.parentId)) throw new Error('El concepto padre no existe')
-    if (concept.parentId === concept.id) throw new Error('El concepto no puede depender de sí mismo')
-  })
-  const visited = new Set<string>()
-  const visiting = new Set<string>()
-  function visit(id: string): void {
-    if (visiting.has(id)) throw new Error('El mapa contiene una dependencia circular')
-    if (visited.has(id)) return
-    visiting.add(id)
-    const parentId = conceptsById.get(id)?.parentId
-    if (parentId) visit(parentId)
-    visiting.delete(id)
-    visited.add(id)
+const MAX_CONCEPTS = 2000
+const MAX_RECENT_EXAMS = 100
+const MAX_DESCRIPTION = 2000
+
+const optionalCount = (value: unknown, field: string) =>
+  value === undefined ? 0 : nonNegativeInteger(value, field)
+
+function parseConcept(item: unknown): ConceptProgress {
+  if (!isRecord(item)) throw new Error('Concepto inválido')
+  const evidenceCount = nonNegativeInteger(item.evidenceCount, 'concept.evidenceCount')
+  if (typeof item.level !== 'string' || !levels.has(item.level as MasteryLevel)) throw new Error('Nivel de dominio inválido')
+  const level = item.level as MasteryLevel
+  if ((level === 'unknown') !== (evidenceCount === 0)) throw new Error('Evidencia incompatible con el nivel de dominio')
+  const description = typeof item.description === 'string' ? item.description.trim() : ''
+  return {
+    id: validText(item.id, 'concept.id', 100),
+    label: validText(item.label, 'concept.label'),
+    score: boundedNumber(item.score, 'concept.score', 0, 1),
+    evidenceCount,
+    retiredEvidenceCount: optionalCount(item.retiredEvidenceCount, 'concept.retiredEvidenceCount'),
+    evidenceExamCount: optionalCount(item.evidenceExamCount, 'concept.evidenceExamCount'),
+    level,
+    // Una descripción larga se recorta en vez de descartar el concepto.
+    description: description.length > MAX_DESCRIPTION ? description.slice(0, MAX_DESCRIPTION - 1).trimEnd() + '…' : description,
   }
-  concepts.forEach((concept) => visit(concept.id))
-  const examIds = new Set<string>()
-  const recentExams = input.recentExams.map((item, index): RecentExamResult => {
-    if (!isRecord(item)) throw new Error('Evaluación inválida en la posición ' + index)
-    const id = validText(item.id, 'exam.id', 100)
-    const title = validText(item.title, 'exam.title')
-    const completedAt = validText(item.completedAt, 'exam.completedAt', 40)
-    if (!Number.isFinite(Date.parse(completedAt))) throw new Error('Fecha de evaluación inválida')
-    const status = item.status === undefined ? 'graded' : item.status
-    if (status !== 'graded' && status !== 'needs_review') throw new Error('Estado de evaluación inválido')
-    const score = status === 'needs_review' && item.score === null ? null : boundedNumber(item.score, 'exam.score', 0, 100)
-    const examId = item.examId === undefined ? id : validText(item.examId, 'exam.examId', 100)
-    const countsForMastery = item.countsForMastery === undefined ? true : item.countsForMastery === true
-    const conceptsEvaluated = nonNegativeInteger(item.conceptsEvaluated, 'exam.conceptsEvaluated')
-    if (!Array.isArray(item.conceptIds) || item.conceptIds.length > concepts.length) throw new Error('Conceptos de evaluación inválidos')
-    const relatedConceptIds = item.conceptIds.map((conceptId) => validText(conceptId, 'exam.conceptIds', 100))
-    if (relatedConceptIds.length !== conceptsEvaluated) throw new Error('El conteo de conceptos evaluados no coincide')
-    if (new Set(relatedConceptIds).size !== relatedConceptIds.length) throw new Error('Concepto repetido en la evaluación')
-    if (relatedConceptIds.some((conceptId) => !ids.has(conceptId))) throw new Error('La evaluación referencia un concepto inexistente')
-    if (examIds.has(id)) throw new Error('Identificador de evaluación duplicado')
-    examIds.add(id)
-    return { id, examId, title, status, completedAt, score, countsForMastery, conceptsEvaluated, conceptIds: relatedConceptIds }
-  })
-  return { concepts, recentExams }
 }
+
+function parseRecentExam(item: unknown, conceptIds: Set<string>): RecentExamResult {
+  if (!isRecord(item)) throw new Error('Evaluación inválida')
+  const id = validText(item.id, 'exam.id', 100)
+  const completedAt = validText(item.completedAt, 'exam.completedAt', 40)
+  if (!Number.isFinite(Date.parse(completedAt))) throw new Error('Fecha de evaluación inválida')
+  const status = item.status === undefined ? 'graded' : item.status
+  if (status !== 'graded' && status !== 'needs_review') throw new Error('Estado de evaluación inválido')
+  const score = status === 'needs_review' && item.score === null ? null : boundedNumber(item.score, 'exam.score', 0, 100)
+  if (!Array.isArray(item.conceptIds)) throw new Error('Conceptos de evaluación inválidos')
+  // Los conceptos desconocidos o repetidos se omiten; el conteo se recalcula.
+  const related = [...new Set(item.conceptIds.filter((value): value is string => typeof value === 'string' && conceptIds.has(value)))]
+  return {
+    id,
+    examId: item.examId === undefined ? id : validText(item.examId, 'exam.examId', 100),
+    title: validText(item.title, 'exam.title'),
+    status,
+    completedAt,
+    score,
+    countsForMastery: item.countsForMastery === undefined ? true : item.countsForMastery === true,
+    conceptsEvaluated: related.length,
+    conceptIds: related,
+  }
+}
+
+/**
+ * Valida y normaliza los datos de progreso. Un registro inválido se descarta y se
+ * cuenta en `skipped` en lugar de impedir que se muestre el resto de la vista.
+ */
+export function parseProgressViewData(input: unknown): ProgressViewData {
+  if (!isRecord(input) || !Array.isArray(input.concepts) || !Array.isArray(input.recentExams)) {
+    throw new Error('No se pudo leer tu progreso: el servidor respondió con un formato inesperado.')
+  }
+  let skipped = Math.max(0, input.concepts.length - MAX_CONCEPTS) + Math.max(0, input.recentExams.length - MAX_RECENT_EXAMS)
+  const concepts: ConceptProgress[] = []
+  const ids = new Set<string>()
+  for (const item of input.concepts.slice(0, MAX_CONCEPTS)) {
+    try {
+      const concept = parseConcept(item)
+      if (ids.has(concept.id)) throw new Error('Identificador de concepto duplicado')
+      ids.add(concept.id)
+      concepts.push(concept)
+    } catch {
+      skipped += 1
+    }
+  }
+  const recentExams: RecentExamResult[] = []
+  const examIds = new Set<string>()
+  for (const item of input.recentExams.slice(0, MAX_RECENT_EXAMS)) {
+    try {
+      const exam = parseRecentExam(item, ids)
+      if (examIds.has(exam.id)) throw new Error('Identificador de evaluación duplicado')
+      examIds.add(exam.id)
+      recentExams.push(exam)
+    } catch {
+      skipped += 1
+    }
+  }
+  return { concepts, recentExams, skipped }
+}
+
 /** Mínimo de respuestas para considerar estable el nivel de un concepto. */
 export const MIN_STABLE_EVIDENCE = 3
 
@@ -152,12 +181,6 @@ export function summarizeProgress(concepts: ConceptProgress[]): ProgressSummary 
     masteredPercent: total ? Math.round((mastered / total) * 100) : 0,
   }
 }
-export function getRecentExamsForConcept(exams: RecentExamResult[], conceptId: string): RecentExamResult[] {
-  return exams
-    .filter((exam) => exam.conceptIds.includes(conceptId))
-    .sort((left, right) => Date.parse(right.completedAt) - Date.parse(left.completedAt))
-}
-
 function graphNode(node: GraphologyExport['nodes'][number]): { id: string; attributes: Record<string, unknown> } {
   if (Array.isArray(node)) return { id: String(node[0]), attributes: node[1] ?? {} }
   const object = node as GraphologyNodeExport
@@ -178,7 +201,6 @@ export function buildProgressViewData(
         id: item.conceptId,
         label: String(attributes.label ?? item.label),
         description: typeof attributes.description === 'string' ? attributes.description : '',
-        parentId: null,
         score: item.score,
         evidenceCount: item.evidenceCount,
         retiredEvidenceCount: item.retiredEvidenceCount,

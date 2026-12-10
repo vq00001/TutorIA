@@ -24,11 +24,22 @@ export async function loadCourseProgress(
   courseId: string,
   graph: GraphologyExport,
 ): Promise<ProgressViewData> {
-  const [mastery, recentExams] = await Promise.all([
+  // Cargas independientes: si fallan los exámenes recientes, el mapa se muestra igual.
+  const [mastery, recentExams] = await Promise.allSettled([
     getData<ApiConceptMastery[]>(courseId, '', 'No se pudo cargar el dominio de los conceptos.'),
     getData<ApiRecentExam[]>(courseId, 'recent-exams?limit=10', 'No se pudieron cargar los exámenes recientes.'),
   ])
-  return buildProgressViewData(mastery, recentExams, graph)
+  if (mastery.status === 'rejected') throw mastery.reason
+  const data = buildProgressViewData(
+    mastery.value,
+    recentExams.status === 'fulfilled' ? recentExams.value : [],
+    graph,
+  )
+  if (recentExams.status === 'rejected') {
+    const reason = recentExams.reason
+    return { ...data, recentExamsError: reason instanceof Error ? reason.message : 'No se pudieron cargar los exámenes recientes.' }
+  }
+  return data
 }
 
 /** Desempeño por intento en un concepto (solo exámenes vigentes). */

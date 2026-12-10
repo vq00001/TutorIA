@@ -5,7 +5,6 @@ import { KnowledgeGraph } from '../components/graph/KnowledgeGraph'
 import { useTheme } from '../contexts/ThemeContext'
 import { PageHeading } from '../components/ui/PageHeading'
 import {
-  getRecentExamsForConcept,
   hasLowEvidence,
   MIN_STABLE_EVIDENCE,
   summarizeProgress,
@@ -88,16 +87,14 @@ export function ProgressOverview({
   courseName,
   data,
   graph,
-  isPreview = false,
   loadEvidence,
 }: {
-  courseId?: string
+  courseId: string
   courseName: string
   data: ProgressViewData
   graph: GraphologyExport
-  isPreview?: boolean
-  /** Carga el desempeño por intento del concepto; sin ella se usan los exámenes recientes. */
-  loadEvidence?: (conceptId: string, signal: AbortSignal) => Promise<ConceptEvidence[]>
+  /** Carga el desempeño por intento del concepto seleccionado. */
+  loadEvidence: (conceptId: string, signal: AbortSignal) => Promise<ConceptEvidence[]>
 }) {
   const initialId = data.concepts.find((concept) => concept.level === 'reinforce')?.id
     ?? data.concepts.find((concept) => concept.level !== 'unknown')?.id
@@ -109,13 +106,9 @@ export function ProgressOverview({
     if (!selectedConcept && initialId) setSelectedConceptId(initialId)
   }, [initialId, selectedConcept])
   const summary = useMemo(() => summarizeProgress(data.concepts), [data])
-  const relatedExams = useMemo(
-    () => getRecentExamsForConcept(data.recentExams, selectedConceptId),
-    [data, selectedConceptId],
-  )
   const [evidence, setEvidence] = useState<EvidenceState | null>(null)
   useEffect(() => {
-    if (!loadEvidence || !selectedConceptId) return
+    if (!selectedConceptId) return
     const controller = new AbortController()
     setEvidence({ conceptId: selectedConceptId, state: 'loading', items: [] })
     loadEvidence(selectedConceptId, controller.signal)
@@ -158,6 +151,11 @@ export function ProgressOverview({
   return (
     <section className="learning-progress-page" aria-label="Progreso del curso">
       <PageHeading eyebrow={courseName.toLocaleUpperCase('es-CL')} title="Tu progreso" description="Revisa el dominio de los conceptos evaluados en este curso." />
+      {data.skipped > 0 && (
+        <p className="progress-low-evidence-note" role="status">
+          {plural(data.skipped, 'registro de progreso no se pudo leer y se omitió', 'registros de progreso no se pudieron leer y se omitieron')}.
+        </p>
+      )}
       <section className="progress-summary" aria-label="Resumen de dominio">
         <div className="progress-summary-main">
           <span>Dominio del curso</span>
@@ -229,31 +227,25 @@ export function ProgressOverview({
                     {plural(selectedConcept.retiredEvidenceCount, 'respuesta proviene', 'respuestas provienen')} de exámenes retirados: siguen contando para tu dominio, pero ya no se pueden revisar.
                   </p>
                 )}
-                {loadEvidence ? (
-                  conceptEvidence?.state === 'loading' || !conceptEvidence ? (
-                    <p className="progress-detail-empty" role="status">Cargando…</p>
-                  ) : conceptEvidence.state === 'error' ? (
-                    <p className="progress-detail-empty" role="alert">No se pudo cargar el detalle de este concepto.</p>
-                  ) : conceptEvidence.items.length ? conceptEvidence.items.slice(0, 4).map((item) => (
-                    <div className="progress-detail-exam" key={item.attemptId}>
-                      <span>{item.examTitle}{item.attemptNo > 1 ? ` (intento ${item.attemptNo})` : ''}</span>
-                      <strong>{item.correct} de {item.total}</strong>
-                      <small>{formatDate(item.submittedAt)} · {evidenceNote(item)}</small>
-                    </div>
-                  )) : <p className="progress-detail-empty">No hay preguntas autocorregidas de este concepto en tus exámenes vigentes.</p>
-                ) : relatedExams.length ? relatedExams.slice(0, 2).map((exam) => (
-                  <div className="progress-detail-exam" key={exam.id}>
-                    <span>{exam.title}</span><strong>{exam.score === null ? '—' : `${exam.score}%`}</strong><small>{formatDate(exam.completedAt)}</small>
+                {conceptEvidence?.state === 'loading' || !conceptEvidence ? (
+                  <p className="progress-detail-empty" role="status">Cargando…</p>
+                ) : conceptEvidence.state === 'error' ? (
+                  <p className="progress-detail-empty" role="alert">No se pudo cargar el detalle de este concepto.</p>
+                ) : conceptEvidence.items.length ? conceptEvidence.items.slice(0, 4).map((item) => (
+                  <div className="progress-detail-exam" key={item.attemptId}>
+                    <span>{item.examTitle}{item.attemptNo > 1 ? ` (intento ${item.attemptNo})` : ''}</span>
+                    <strong>{item.correct} de {item.total}</strong>
+                    <small>{formatDate(item.submittedAt)} · {evidenceNote(item)}</small>
                   </div>
-                )) : <p className="progress-detail-empty">No hay evaluaciones recientes asociadas.</p>}
+                )) : <p className="progress-detail-empty">No hay preguntas autocorregidas de este concepto en tus exámenes vigentes.</p>}
               </div>
             </> : <p id="selected-concept-title" className="progress-detail-empty">No hay conceptos disponibles para mostrar.</p>}
           </aside>
         </div>
       </section>
       <section className="progress-exams-section" aria-labelledby="recent-exams-title">
-        <header className="progress-section-heading"><div><h2 id="recent-exams-title">Exámenes recientes</h2><p>{isPreview ? 'Resultados de muestra para esta vista previa.' : 'Tus entregas más recientes en este curso. Solo el primer intento calificado de cada examen cambia tu dominio.'}</p></div></header>
-        {data.recentExams.length ? <ol className="progress-exam-list">
+        <header className="progress-section-heading"><div><h2 id="recent-exams-title">Exámenes recientes</h2><p>Tus entregas más recientes en este curso. Solo el primer intento calificado de cada examen cambia tu dominio.</p></div></header>
+        {data.recentExamsError ? <p className="progress-detail-empty" role="alert">{data.recentExamsError} El mapa y tu dominio siguen al día.</p> : data.recentExams.length ? <ol className="progress-exam-list">
           {data.recentExams.map((exam) => {
             const pending = exam.status === 'needs_review'
             const attemptPath = courseId ? `/cursos/${courseId}/examen/${exam.examId}?attempt=${exam.id}` : null

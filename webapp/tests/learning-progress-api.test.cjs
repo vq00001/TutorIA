@@ -101,11 +101,13 @@ test('conserva la evidencia de retirados y los intentos pendientes de autoevalua
   assert.equal(retry.examId, 'exam-1')
 })
 
-test('un intento calificado sin puntaje es inválido', async () => {
+test('un intento calificado sin puntaje se omite sin ocultar el resto', async () => {
   const { apiModule } = loadApi((url) =>
-    url.endsWith('/progress') ? [masteryRow] : [recentRow({ score: null })],
+    url.endsWith('/progress') ? [masteryRow] : [recentRow({ score: null }), recentRow({ id: 'attempt-2' })],
   )
-  await assert.rejects(apiModule.loadCourseProgress('c', graph), /exam\.score/)
+  const result = await apiModule.loadCourseProgress('c', graph)
+  assert.equal(result.recentExams.length, 1)
+  assert.equal(result.skipped, 1)
 })
 
 test('consulta el desempeño por concepto con su ruta codificada', async () => {
@@ -124,4 +126,25 @@ test('marca evidencia baja con pocas respuestas o un solo examen', () => {
   assert.equal(dataModule.hasLowEvidence(concept({ evidenceExamCount: 1 })), true)
   assert.equal(dataModule.hasLowEvidence(concept({ evidenceExamCount: 0 })), false)
   assert.equal(dataModule.hasLowEvidence(concept({ level: 'unknown', evidenceCount: 0 })), false)
+})
+
+test('si fallan los exámenes recientes, el mapa se muestra igual', async () => {
+  const dataModule = loadTypeScript(path.join(sourceRoot, 'features/progress/progressData.ts'))
+  const apiModule = loadTypeScript(
+    path.join(sourceRoot, 'services/learningProgressApi.ts'),
+    (specifier) => {
+      if (specifier === '../features/progress/progressData') return dataModule
+      if (specifier === './authApi') return {
+        authorizedFetch: async (url) => url.endsWith('/progress')
+          ? { ok: true, json: async () => ({ data: [masteryRow] }) }
+          : { ok: false, status: 500 },
+      }
+      if (specifier === './utils') return { responseError: async (_response, fallback) => fallback }
+      throw new Error('Módulo inesperado: ' + specifier)
+    },
+  )
+  const result = await apiModule.loadCourseProgress('c', graph)
+  assert.equal(result.concepts.length, 1)
+  assert.equal(result.recentExams.length, 0)
+  assert.match(result.recentExamsError, /exámenes recientes/)
 })
