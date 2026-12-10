@@ -9,7 +9,7 @@ import { useAppData } from '../../contexts/AppDataContext'
 
 import { compatible_file_formats, isSupportedFile } from '../../types'
 
-export function ChatComposer({ courseId, conversationId }: { courseId: string; conversationId?: string }) {
+export function ChatComposer({ courseId, conversationId, lessonContext, disabled = false }: { courseId: string; conversationId?: string; lessonContext?: string; disabled?: boolean }) {
   const [value, setValue] = useState('')
   const [attached, setAttached] = useState<File[]>([])
   const [error, setError] = useState('')
@@ -28,7 +28,7 @@ export function ChatComposer({ courseId, conversationId }: { courseId: string; c
     sending.current = true
     setIsSending(true)
     try {
-      await sendPrompt(courseId, value.trim(), attached, conversationId)
+      await sendPrompt(courseId, value.trim(), attached, conversationId, lessonContext)
       setValue('')
       setAttached([])
       setError('')
@@ -85,7 +85,7 @@ export function ChatComposer({ courseId, conversationId }: { courseId: string; c
       )}
       <textarea
         value={value}
-        disabled={isSending}
+        disabled={isSending || disabled}
         onChange={(event) => setValue(event.target.value)}
         onKeyDown={keyDown}
         placeholder="Pregúntale algo a tu tutor…"
@@ -101,7 +101,7 @@ export function ChatComposer({ courseId, conversationId }: { courseId: string; c
             type="file"
             accept={compatible_file_formats}
             multiple
-            disabled={isSending}
+            disabled={isSending || disabled}
             onChange={(event) => {
               void attach(event.target.files)
               event.currentTarget.value = ''
@@ -111,7 +111,7 @@ export function ChatComposer({ courseId, conversationId }: { courseId: string; c
           <button
             type="button"
             className="tool-button"
-            disabled={isSending}
+            disabled={isSending || disabled}
             onClick={() => input.current?.click()}
           >
             ＋ Adjuntar al curso
@@ -122,7 +122,7 @@ export function ChatComposer({ courseId, conversationId }: { courseId: string; c
         <button
           className="send-button"
           type="submit"
-          disabled={!value.trim() || isSending}
+          disabled={!value.trim() || isSending || disabled}
         >
           {isSending ? 'Enviando…' : 'Enviar ↑'}
         </button>

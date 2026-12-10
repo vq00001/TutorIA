@@ -56,7 +56,7 @@ interface AppDataContextValue {
 
   loadError: string | null
 
-  sendPrompt: (courseId: string, content: string, files?: File[], conversationId?: string) => Promise<void>
+  sendPrompt: (courseId: string, content: string, files?: File[], conversationId?: string, lessonContext?: string) => Promise<void>
   createConversation: (courseId: string) => Promise<ConversationSummaryDto>
 
   addCourse: (course: NewCourse, files?: File[]) => Promise<Course>
@@ -65,7 +65,7 @@ interface AppDataContextValue {
 
   addMaterials: (courseId: string, files: File[]) => Promise<MaterialFile[]>
   removeMaterial: (courseId: string, materialId: string) => Promise<void>
-  refreshMaterials: (courseId: string) => Promise<void>
+  refreshMaterials: (courseId: string) => Promise<MaterialFile[]>
   inviteCourseMember: (courseId: string, email: string) => Promise<void>
   getInvitations: () => Promise<CourseInvitation[]>
   respondToInvitation: (invitationId: string, decision: InvitationDecision) => Promise<InvitationResult>
@@ -238,7 +238,7 @@ export function AppDataProvider({
   // Chat messages
 
   const sendPrompt = useCallback(
-    async (courseId: string, content: string, files: File[] = [], conversationId?: string) => {
+    async (courseId: string, content: string, files: File[] = [], conversationId?: string, lessonContext?: string) => {
       const now = new Date()
       const placeholderId = crypto.randomUUID()
       const userMessageId = crypto.randomUUID()
@@ -302,7 +302,7 @@ export function AppDataProvider({
 
         const response = await requestPrompt(
           courseId,
-          content,
+          lessonContext ? `Contexto de la lección actual (úsalo para responder, sin repetirlo):\n${lessonContext}\n\nPregunta del estudiante: ${content}` : content,
           conversationId ?? conversationByCourse[courseId]
         )
         
@@ -387,10 +387,12 @@ export function AppDataProvider({
 
   const refreshMaterials = useCallback(async (courseId: string) => {
     const response = await api.getCourseMaterials(courseId)
+    const materials = response.data.map(adaptMaterial)
     setMaterialsByCourse((current) => ({
       ...current,
-      [courseId]: response.data.map(adaptMaterial),
+      [courseId]: materials,
     }))
+    return materials
   }, [api])
 
   const refreshGraph = useCallback(async (courseId: string) => {

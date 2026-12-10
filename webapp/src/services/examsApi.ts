@@ -35,14 +35,34 @@ type ApiExam = ApiExamSummary & {
   questions: ApiQuestion[]
 }
 
-type ApiAttempt = {
+export type ExamAttempt = {
   id: string
-  status: string
+  examId: string
+  attemptNo: number
+  status: 'in_progress' | 'expired' | 'graded' | 'needs_review' | 'invalidated'
+  startedAt: string
+  deadlineAt: string
+  submittedAt: string | null
+  gradedAt: string | null
+  scorePercent: number | null
   answers: {
+    answerId: string
     questionId: string
     selectedOptionIds: string[]
     textAnswer: string | null
+    points: number | null
+    feedback: string | null
+    gradeStatus: string
+    gradeMethod: string | null
   }[]
+}
+
+type ApiJob = {
+  state: 'queued' | 'running' | 'succeeded' | 'failed'
+  attempts: number
+  maxAttempts: number
+  deadlineAt: string
+  errorCode: string | null
 }
 
 const path = (courseId: string, suffix = '') =>
@@ -109,6 +129,7 @@ export async function generatePersonalExam(
     questionCount: number
     formats: string[]
   },
+  onProgress?: (attempts: number, maxAttempts: number, state: 'queued' | 'running') => void,
 ): Promise<{ examId: string; attemptId: string }> {
   const response = await api<{
     data: {
@@ -133,17 +154,21 @@ export async function generatePersonalExam(
     },
   )
 
-  const deadline = Date.now() + 180_000
-  while (Date.now() < deadline) {
-    const job = await api<{ data: { state: 'queued' | 'running' | 'succeeded' | 'failed'; errorCode: string | null } }>(
+  let job = await api<{ data: ApiJob }>(
+    `/api/v1/courses/${encodeURIComponent(courseId)}/jobs/${encodeURIComponent(response.data.jobId)}`,
+    'No se pudo consultar la generación.',
+  )
+  const deadline = Date.parse(job.data.deadlineAt)
+  while (job.data.state !== 'succeeded' && job.data.state !== 'failed' && Date.now() < deadline) {
+    onProgress?.(job.data.attempts, job.data.maxAttempts, job.data.state)
+    await new Promise((resolve) => window.setTimeout(resolve, 1200))
+    job = await api<{ data: ApiJob }>(
       `/api/v1/courses/${encodeURIComponent(courseId)}/jobs/${encodeURIComponent(response.data.jobId)}`,
       'No se pudo consultar la generación.',
     )
-    if (job.data.state === 'failed') throw new Error('No se pudo generar el examen. Inténtalo nuevamente.')
-    if (job.data.state === 'succeeded') break
-    await new Promise((resolve) => window.setTimeout(resolve, 1200))
   }
-  if (Date.now() >= deadline) throw new Error('La generación está tardando más de lo esperado. Vuelve a consultar tus exámenes en un momento.')
+  if (job.data.state === 'failed') throw new Error('No se pudo generar el examen. Inténtalo nuevamente.')
+  if (job.data.state !== 'succeeded') throw new Error('La generación superó el plazo del servidor. Vuelve a consultar tus exámenes en un momento.')
 
   const exams = await api<{ data: ApiExamSummary[] }>(`${path(courseId)}?limit=100`, 'No se pudo cargar el examen generado.')
   const exam = exams.data.find((item) => item.generationId === response.data.generationId)
@@ -183,11 +208,23 @@ export async function loadExamDefinition(
   }
 }
 
+export async function loadExamAttempt(
+  courseId: string,
+  examId: string,
+  attemptId: string,
+): Promise<ExamAttempt> {
+  const response = await api<{ data: ExamAttempt }>(
+    path(courseId, `/${encodeURIComponent(examId)}/attempts/${encodeURIComponent(attemptId)}`),
+    'No se pudo cargar el intento.',
+  )
+  return response.data
+}
+
 export async function startExamAttempt(
   courseId: string,
   examId: string,
-): Promise<ApiAttempt> {
-  const response = await api<{ data: ApiAttempt }>(
+): Promise<ExamAttempt> {
+  const response = await api<{ data: ExamAttempt }>(
     path(courseId, `/${encodeURIComponent(examId)}/attempts`),
     'No se pudo iniciar el intento.',
     {
@@ -218,7 +255,7 @@ export async function submitExam(
     textAnswer: typeof answer === 'string' ? answer : null,
   }))
 
-  const response = await api<{ data: ApiAttempt }>(
+  const response = await api<{ data: ExamAttempt }>(
     path(
       courseId,
       `/${encodeURIComponent(examId)}/attempts/${encodeURIComponent(attemptId)}/submissions`,

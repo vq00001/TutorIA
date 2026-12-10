@@ -1,8 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { BookOpen, ChevronRight, FileText, GraduationCap, Map, MessageCircle, Network, Plus } from 'lucide-react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useAppData } from '../../contexts/AppDataContext'
-import { CHAT_HISTORY_LIMIT, startStudySession } from '../../services/databaseApi'
+import { CHAT_HISTORY_LIMIT, listStudySessions, startStudySession, updateStudySession } from '../../services/databaseApi'
 import { getStudyConversationIds } from '../../services/studyConversations'
 import { ExamIcon } from '../../styles/icons'
 import type { Course } from '../../types'
@@ -20,6 +20,10 @@ export function SelectedCourseNavigation({ course, onNavigate }: Props) {
   const [chatsExpanded, setChatsExpanded] = useState(false)
   const [sessionsExpanded, setSessionsExpanded] = useState(false)
   const activeConversationId = new URLSearchParams(location.search).get('conversation')
+  const studySearchParams = new URLSearchParams(location.search)
+  const activeStudyNodeId = location.pathname === `/cursos/${course.id}/chat` && studySearchParams.has('studySession')
+    ? studySearchParams.get('nodeId')
+    : null
   const roadmapClasses = course
     ? (graphsByCourse[course.id]?.nodes ?? []).map((item, index) => {
       const [key, attributes] = Array.isArray(item) ? item : [item.key, item.attributes]
@@ -39,6 +43,10 @@ export function SelectedCourseNavigation({ course, onNavigate }: Props) {
       .slice(0, CHAT_HISTORY_LIMIT)
     : []
 
+  useEffect(() => {
+    if (activeStudyNodeId) setSessionsExpanded(true)
+  }, [activeStudyNodeId])
+
   async function startNewChat() {
     setChatCreateError('')
     try {
@@ -50,12 +58,29 @@ export function SelectedCourseNavigation({ course, onNavigate }: Props) {
     }
   }
 
-  async function startStudyClass(title: string) {
+  async function startStudyClass(nodeId: string, title: string) {
     setChatCreateError('')
     try {
+      const sessions = await listStudySessions(course.id)
+      const existingSession = sessions.find((session) =>
+        !session.endedAt && localStorage.getItem(`tutoria-study-topic:${course.id}:${session.id}`) === title,
+      )
+      if (existingSession) {
+        const params = new URLSearchParams({ lesson: title, nodeId, origin: 'course', studySession: existingSession.id })
+        navigate(`/cursos/${course.id}/chat?${params.toString()}`)
+        onNavigate()
+        return
+      }
+
+      const activeSessions = sessions.filter((session) => !session.endedAt)
+      const finishedSessions = await Promise.all(
+        activeSessions.map((session) => updateStudySession(course.id, session.id, 'finish')),
+      )
+      if (finishedSessions.some((session) => !session.endedAt)) throw new Error('No se pudo cerrar la sesión anterior.')
       const session = await startStudySession(course.id)
       localStorage.setItem(`tutoria-study-topic:${course.id}:${session.id}`, title)
-      navigate(`/cursos/${course.id}/chat?lesson=${encodeURIComponent(title)}&studySession=${session.id}`)
+      const params = new URLSearchParams({ lesson: title, nodeId, origin: 'course', studySession: session.id })
+      navigate(`/cursos/${course.id}/chat?${params.toString()}`)
       onNavigate()
     } catch (error) {
       setChatCreateError(error instanceof Error ? error.message : 'No se pudo iniciar la clase.')
@@ -107,6 +132,7 @@ export function SelectedCourseNavigation({ course, onNavigate }: Props) {
         <NavLink
           to={`/cursos/${course.id}/roadmap`}
           onClick={onNavigate}
+          className={`chat-link${activeStudyNodeId ? ' active' : ''}`}
         >
           <Map size={15} />
           Sesiones de estudio
@@ -126,13 +152,15 @@ export function SelectedCourseNavigation({ course, onNavigate }: Props) {
         <div className="session-tree-list">
           {roadmapClasses.length ? roadmapClasses.map((lesson) => (
             <button
-              className="session-tree-class"
+              className={`session-tree-class${lesson.key === activeStudyNodeId ? ' session-tree-class-active' : ''}`}
               key={lesson.key}
               type="button"
-              onClick={() => void startStudyClass(lesson.title)}
+              aria-current={lesson.key === activeStudyNodeId ? 'page' : undefined}
+              title={lesson.title}
+              onClick={() => void startStudyClass(lesson.key, lesson.title)}
             >
               <span>{String(lesson.number).padStart(2, '0')}</span>
-              {lesson.title}
+              <span>{lesson.title}</span>
             </button>
           )) : (
             <p className="sidebar-list-message">
@@ -142,12 +170,28 @@ export function SelectedCourseNavigation({ course, onNavigate }: Props) {
         </div>
       )}
 
-      <div className="sidebar-expandable-row">
+      <div
+        className="sidebar-expandable-row"
+        onClick={(event) => {
+          if (event.target !== event.currentTarget) return
+          setChatsExpanded(true)
+          navigate(recentChats[0]
+            ? `/cursos/${course.id}/chat?conversation=${encodeURIComponent(recentChats[0].id)}`
+            : `/cursos/${course.id}/chat`)
+          onNavigate()
+        }}
+      >
         <NavLink
-          to={`/cursos/${course.id}/chat`}
-          onClick={onNavigate}
-          className="chat-link"
-        >
+          to={recentChats[0]
+            ? `/cursos/${course.id}/chat?conversation=${encodeURIComponent(recentChats[0].id)}`
+            : `/cursos/${course.id}/chat`}
+          onClick={() => {
+            setChatsExpanded(true)
+            onNavigate()
+          }}
+          className={({ isActive }) =>
+            `chat-link ${isActive && !activeStudyNodeId ? "active" : ""}`
+          }        >
           <MessageCircle size={15} />
           Chats
         </NavLink>

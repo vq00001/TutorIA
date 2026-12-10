@@ -11,6 +11,17 @@
 .materials-page-header p { margin:0; color:var(--text-muted); font-size:13px; }
 .materials-page .materials-layout { margin-top:17px; }
 
+.materials-tabs { display:flex; gap:6px; margin:0 0 16px; padding-bottom:8px; border-bottom:1px solid var(--border); }
+.materials-tab { display:flex; align-items:center; gap:7px; padding:8px 12px; border:0; border-radius:8px; background:transparent; color:var(--text-muted); font:600 12px 'DM Sans',sans-serif; cursor:pointer; }
+.materials-tab:hover { background:var(--surface-soft); color:var(--text-strong); }
+.materials-tab-active { background:color-mix(in srgb, var(--mauve) 12%, var(--surface)); color:var(--mauve); }
+.materials-tab span { color:var(--text-faint); font-size:10px; }
+.material-modal-backdrop { position:fixed; z-index:120; inset:0; display:grid; place-items:center; padding:24px; background:rgba(20,20,30,.42); }
+.material-modal { position:relative; width:min(760px,100%); max-height:85vh; overflow:auto; padding:24px; border:1px solid var(--border); border-radius:14px; background:var(--surface); box-shadow:var(--shadow); }
+.material-modal h2 { margin:0 40px 16px 0; color:var(--text-strong); font:700 20px Manrope,sans-serif; }
+.material-modal-close { position:absolute; top:16px; right:16px; display:grid; place-items:center; width:32px; height:32px; border:0; border-radius:8px; background:transparent; color:var(--text-muted); cursor:pointer; }
+.material-modal-close:hover { background:var(--surface-soft); color:var(--text-strong); }
+
 .materials-page .page-heading {
   margin-top: 0;
 }
@@ -201,6 +212,8 @@
 .material-processing {
   color: var(--text-muted);
 }
+.material-ready { display:inline-flex; align-items:center; gap:6px; }
+.material-processing-spinner { flex:none; animation:toast-spin 1.2s linear infinite; }
 
 .material-failed {
   color: #c45b52;
@@ -239,17 +252,35 @@
 .graph-source-list legend { padding: 0 5px; color: var(--text-strong); font-size: 11px; font-weight: 700; }
 .graph-source-option { display: flex !important; grid-template-columns: none; align-items: center; gap: 10px !important; min-width: 0; padding: 8px 10px; border-radius: 8px; background: var(--surface-soft); cursor: pointer; }
 .graph-source-option:hover { background: color-mix(in srgb, var(--mauve) 8%, var(--surface-soft)); }
+.graph-source-select-all { border-bottom:1px solid var(--border); border-radius:8px 8px 0 0; }
 .graph-source-option input { flex: none; accent-color: var(--mauve); }
 .graph-source-option span { display: grid; min-width: 0; }
 .graph-source-option strong { overflow: hidden; color: var(--text-strong); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .graph-source-option small, .graph-no-sources { color: var(--text-faint); font-size: 10px; }
-.graph-upload-label { width: 100%; color: var(--text-strong); font-size: 11px; font-weight: 600; }
-.graph-upload-label input { width: 100%; padding: 10px; border: 1px dashed var(--border-strong); border-radius: 9px; background: var(--surface-soft); color: var(--text-muted); }
+.graph-upload-control { display:grid; width:100%; gap:7px; }
+.graph-upload-title { color:var(--text-strong); font-size:11px; font-weight:600; }
+.graph-upload-picker { display:flex; align-items:center; gap:10px; min-width:0; padding:8px; border:1px dashed var(--border-strong); border-radius:9px; background:var(--surface-soft); }
+.graph-upload-button { flex:none; min-height:32px; padding:7px 10px; cursor:pointer; }
+.graph-upload-filename { min-width:0; overflow:hidden; color:var(--text-muted); font-size:10px; text-overflow:ellipsis; white-space:nowrap; }
+.graph-upload-input { display:none; }
 
 .graph-proposal ol {
   max-height: 300px;
   overflow: auto;
 }
+
+.graph-proposal-review {
+  margin-top: 18px;
+  padding: 18px;
+  border: 1px solid color-mix(in srgb, var(--mauve) 24%, var(--border));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--mauve) 5%, var(--surface));
+}
+.graph-proposal-review h3 { color: var(--text-strong); }
+.graph-save-button { margin-top: 8px; min-height: 40px; padding: 10px 18px; border-radius: 10px; box-shadow: 0 4px 12px color-mix(in srgb, var(--mauve) 22%, transparent); cursor: pointer; transition: transform 140ms ease, box-shadow 140ms ease, background 140ms ease; }
+.graph-save-button:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 6px 16px color-mix(in srgb, var(--mauve) 30%, transparent); }
+.graph-save-button:focus-visible { outline: 2px solid var(--mauve); outline-offset: 3px; }
+.graph-save-button:disabled { cursor: wait; opacity: .65; }
 
 /* Empty state */
 

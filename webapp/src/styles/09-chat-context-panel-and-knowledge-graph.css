@@ -3,6 +3,7 @@
    ============================================================ */
 
 .chat-context-panel {
+  position: relative;
   align-self: start;
 
   padding: 15px;
@@ -20,6 +21,22 @@
   gap: 8px;
 }
 
+.chat-context-panel .context-heading-actions {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+}
+
+.chat-context-panel .context-heading-actions > a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  min-height: 24px;
+  color: var(--mauve);
+}
+
 .context-heading h2,
 .context-heading h1 {
   margin: 5px 0 0;
@@ -27,6 +44,26 @@
   color: var(--text-strong);
   font: 700 14px Manrope, sans-serif;
 }
+
+.context-heading .context-section-toggle,
+.context-subheading .context-section-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.context-section-toggle > svg { flex: none; color: var(--text-faint); transition: transform .15s ease; }
+.context-section-toggle[aria-expanded="false"] > svg { transform: rotate(-90deg); }
+.context-section-toggle:hover > svg,
+.context-section-toggle:focus-visible > svg { color: var(--mauve); }
+.context-subheading .context-section-toggle strong { color: var(--text-strong); font-size: 10px; }
 
 .context-description {
   color: var(--text-muted);
@@ -45,6 +82,60 @@
 
 .graph-canvas {
   inset: 0;
+}
+
+.knowledge-graph-chat {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  height: 235px;
+  min-height: 190px;
+}
+
+.knowledge-graph-chat .graph-legend {
+  position: relative;
+  flex: none;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 0 0 8px;
+  border: 0;
+  font-size: 9px;
+}
+
+.knowledge-graph-chat .graph-legend span {
+  display: inline-flex;
+  align-items: center;
+}
+
+.knowledge-graph-chat .graph-legend i {
+  flex: none;
+}
+
+.knowledge-graph-chat .graph-legend-node {
+  border: 0;
+}
+
+.knowledge-graph-chat .graph-legend-edge {
+  width: 13px;
+  height: 2px;
+  border-radius: 2px;
+}
+
+.knowledge-graph-chat .graph-legend-direction {
+  flex-basis: 100%;
+  margin-left: 0;
+  color: var(--text-faint);
+  font-size: 8px;
+}
+
+.knowledge-graph-chat .graph-canvas {
+  position: relative;
+  inset: auto;
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  overflow: hidden;
 }
 
 .graph-legend {

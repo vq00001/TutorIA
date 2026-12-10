@@ -6,6 +6,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ExamBuilder } from '../components/exams/ExamBuilder'
 import { ExamCard } from '../components/exams/ExamCard'
 import { useAppData } from '../contexts/AppDataContext'
+import { useToast } from '../contexts/ToastContext'
 import {
   loadCourseExams,
 } from '../services/examsApi'
@@ -24,22 +25,23 @@ export function ExamPage() {
   const { courseId = '' } = useParams()
   const { status, courses, graphsByCourse, loadError } = useAppData()
   const navigate = useNavigate()
+  const toast = useToast()
 
   const course = courses.find((item) => item.id === courseId)
 
   const [tab, setTab] = useState<ExamTab>('upcoming')
   const [exams, setExams] = useState<ExamSummary[]>([])
-  const [notice, setNotice] = useState('')
-
   // Carga de exámenes y temas del curso.
   useEffect(() => {
     if (!courseId) return
-
-    // La UI consume funciones asíncronas; al conectar el backend se conserva este contrato.
+    let active = true
     void loadCourseExams(courseId).then((loadedExams) => {
-      setExams(loadedExams)
+      if (active) setExams(loadedExams)
+    }).catch((error: unknown) => {
+      if (active) toast.showError(error instanceof Error ? error.message : 'No se pudieron cargar los exámenes.')
     })
-  }, [courseId])
+    return () => { active = false }
+  }, [courseId, toast])
 
   // Filtrado de exámenes según la pestaña seleccionada.
   const shownExams = useMemo(
@@ -51,6 +53,12 @@ export function ExamPage() {
       ),
     [exams, tab],
   )
+  const graph = course ? graphsByCourse[course.id] : undefined
+  const topics = useMemo(() => (graph?.nodes ?? []).map((item) => {
+    const [key, attributes] = Array.isArray(item) ? item : [item.key, item.attributes]
+    const attrs = attributes ?? {}
+    return String(attrs.label ?? attrs.name ?? attrs.title ?? key)
+  }), [graph])
 
   // Estados de carga y errores.
   if (status === 'loading') {
@@ -72,13 +80,6 @@ export function ExamPage() {
       </div>
     )
   }
-
-  const graph = graphsByCourse[course.id]
-  const topics = useMemo(() => (graph?.nodes ?? []).map((item) => {
-    const [key, attributes] = Array.isArray(item) ? item : [item.key, item.attributes]
-    const attrs = attributes ?? {}
-    return String(attrs.label ?? attrs.name ?? attrs.title ?? key)
-  }), [graph])
 
   // Agrega un examen personal a la lista.
   const handleGenerate = (examId: string, _attemptId: string) => {
@@ -152,21 +153,6 @@ export function ExamPage() {
               </span>
             </button>
           </div>
-
-          {/* Aviso */}
-          {notice && (
-            <div className="exam-notice" role="status">
-              <BookOpenCheck size={16} />
-              {notice}
-
-              <button
-                onClick={() => setNotice('')}
-                aria-label="Cerrar aviso"
-              >
-                ×
-              </button>
-            </div>
-          )}
 
           {/* Descripción de la sección */}
           {tab === 'upcoming' && (
