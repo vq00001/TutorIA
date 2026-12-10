@@ -99,25 +99,6 @@ export function ExamPage() {
     navigate(`/cursos/${course.id}/examen/${examId}`)
   }
 
-  // Reprograma un examen para dentro de una semana.
-  // const handleReschedule = (exam: ExamSummary) => {
-  //   const scheduledAt = new Date(
-  //     Date.now() + 7 * 24 * 60 * 60 * 1000,
-  //   ).toISOString()
-  //
-  //   void rescheduleExam(exam.id, scheduledAt).then(() => {
-  //     setExams((current) =>
-  //       current.map((item) =>
-  //         item.id === exam.id ? { ...item, scheduledAt } : item,
-  //       ),
-  //     )
-  //
-  //     setNotice(
-  //       `“${exam.title}” se reprogramó para dentro de una semana.`,
-  //     )
-  //   })
-  // }
-
   return (
     <section className="exam-page">
       {/* Navegación */}
@@ -210,7 +191,6 @@ export function ExamPage() {
                 key={exam.id}
                 exam={exam}
                 courseId={course.id}
-              // onReschedule={handleReschedule}
               />
             ))}
           </div>
