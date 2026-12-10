@@ -16,6 +16,10 @@
 .summary-dot-unknown{background:var(--text-faint)}
 .progress-developing{background:var(--blue)}
 .progress-unknown{background:var(--text-faint)}
+.progress-selected{background:transparent;box-shadow:0 0 0 2px var(--text-strong)}
+.progress-legend b{margin-right:3px;color:var(--text-muted);font-weight:700}
+.progress-legend-arrow{color:var(--text-muted)}
+.progress-unknown{background:var(--text-faint)}
 .progress-section-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:10px}
 .progress-section-heading h2{margin:0;color:var(--text-strong);font:700 15px Manrope,sans-serif}
 .progress-section-heading p{margin:4px 0 0;color:var(--text-muted);font-size:11px}
@@ -64,8 +68,6 @@
 .progress-level-developing{background:color-mix(in srgb,var(--blue) 12%,var(--surface));color:var(--blue)}
 .progress-level-reinforce{background:color-mix(in srgb,var(--yellow) 16%,var(--surface));color:var(--yellow)}
 .progress-level-unknown{background:var(--surface-soft);color:var(--text-muted)}
-.progress-dependency-note{margin:14px 0 23px;padding:11px 13px;border-left:3px solid var(--mauve);background:color-mix(in srgb,var(--mauve) 7%,var(--surface));color:var(--text-muted);font-size:11px;overflow-wrap:anywhere}
-.progress-dependency-note strong{color:var(--text-strong)}
 .progress-exams-section{margin-top:0}
 .progress-exam-list{display:grid;margin:0;padding:0;list-style:none}
 .progress-exam-row{display:grid;grid-template-columns:32px minmax(0,1fr) auto;align-items:center;gap:10px;min-height:61px;padding:8px 3px;border-bottom:1px solid var(--border)}

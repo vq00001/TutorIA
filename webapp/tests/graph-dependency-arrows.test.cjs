@@ -229,7 +229,8 @@ test('colorea los conceptos por dominio y permite seleccionar nodos', (context) 
 
 test('cambiar colores o selección refresca sin recrear el renderizador', (context) => {
   const { renderer, styleEffect } = mountGraph(graphData(), context)
-  assert.equal(styleEffect.deps.length, 3)
+  // nodeColors, nodeLabels, labelColor, selectedNodeId y onNodeSelect.
+  assert.equal(styleEffect.deps.length, 5)
   styleEffect.effect()
   assert.equal(renderer.killCalls, 0)
   assert.equal(renderer.refreshCalls, 1)

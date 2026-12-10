@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import type { GraphologyExport, GraphologyEdgeExport, GraphologyNodeExport } from '../types'
 import { KnowledgeGraph } from '../components/graph/KnowledgeGraph'
+import { useTheme } from '../contexts/ThemeContext'
 import { PageHeading } from '../components/ui/PageHeading'
 import {
   getRecentExamsForConcept,
@@ -23,6 +24,34 @@ function evidenceNote(item: ConceptEvidence): string {
   if (item.countsForMastery) return 'Cuenta para tu dominio'
   if (item.attemptNo > 1) return 'Reintento: no cambia tu dominio'
   return 'Aún no cuenta: falta autoevaluar'
+}
+
+/** Símbolo por nivel: el estado se distingue sin depender solo del color. */
+const levelMarks: Record<MasteryLevel, string> = {
+  mastered: '✓',
+  developing: '◐',
+  reinforce: '!',
+  unknown: '○',
+}
+
+const levelVars: Record<MasteryLevel, [string, string]> = {
+  mastered: ['--green', '#40a02b'],
+  developing: ['--blue', '#1e66f5'],
+  reinforce: ['--yellow', '#df8e1d'],
+  unknown: ['--text-faint', '#9ca0b0'],
+}
+
+type Palette = Record<MasteryLevel, string> & { label: string }
+
+function readPalette(): Palette {
+  const styles = getComputedStyle(document.documentElement)
+  const read = (name: string, fallback: string) => styles.getPropertyValue(name).trim() || fallback
+  return {
+    ...(Object.fromEntries(
+      (Object.keys(levelVars) as MasteryLevel[]).map((level) => [level, read(...levelVars[level])]),
+    ) as Record<MasteryLevel, string>),
+    label: read('--text', '#4c4f69'),
+  }
 }
 
 const levelLabels: Record<MasteryLevel, string> = {
@@ -109,16 +138,22 @@ export function ProgressOverview({
     .map((edge) => labelsById.get(edge.target))
     .filter((label): label is string => Boolean(label))
   const onNodeSelect = useCallback((id: string) => setSelectedConceptId(id), [])
-  const nodeColors = useMemo(() => {
-    const styles = getComputedStyle(document.documentElement)
-    const colors: Record<MasteryLevel, string> = {
-      mastered: styles.getPropertyValue('--green').trim() || '#40a02b',
-      developing: styles.getPropertyValue('--blue').trim() || '#1e66f5',
-      reinforce: styles.getPropertyValue('--yellow').trim() || '#df8e1d',
-      unknown: styles.getPropertyValue('--text-faint').trim() || '#9ca0b0',
-    }
-    return Object.fromEntries(data.concepts.map((concept) => [concept.id, colors[concept.level]]))
-  }, [data])
+  // El tema se aplica en un efecto del proveedor (padre), que corre después de este:
+  // se leen las variables CSS en el cuadro siguiente.
+  const { theme } = useTheme()
+  const [palette, setPalette] = useState<Palette | null>(null)
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => setPalette(readPalette()))
+    return () => cancelAnimationFrame(frame)
+  }, [theme])
+  const nodeColors = useMemo(
+    () => (palette ? Object.fromEntries(data.concepts.map((concept) => [concept.id, palette[concept.level]])) : {}),
+    [data, palette],
+  )
+  const nodeLabels = useMemo(
+    () => Object.fromEntries(data.concepts.map((concept) => [concept.id, `${levelMarks[concept.level]} ${concept.label}`])),
+    [data],
+  )
 
   return (
     <section className="learning-progress-page" aria-label="Progreso del curso">
@@ -142,7 +177,9 @@ export function ProgressOverview({
         <header className="progress-section-heading">
           <div><h2 id="progress-map-title">Mapa de dominio</h2><p>El estado se calcula a partir de resultados calificados.</p></div>
           <ul className="progress-legend" aria-label="Estados de dominio">
-            {(Object.keys(levelLabels) as MasteryLevel[]).map((level) => <li key={level}><i className={'progress-legend-dot progress-' + level} aria-hidden="true" />{levelLabels[level]}</li>)}
+            {(Object.keys(levelLabels) as MasteryLevel[]).map((level) => <li key={level}><i className={'progress-legend-dot progress-' + level} aria-hidden="true" /><b aria-hidden="true">{levelMarks[level]}</b>{levelLabels[level]}</li>)}
+            <li><i className="progress-legend-dot progress-selected" aria-hidden="true" />Concepto seleccionado (resaltado)</li>
+            <li className="progress-legend-arrow">→ va del prerrequisito al concepto que depende de él</li>
           </ul>
         </header>
         <div className="progress-map-layout">
@@ -152,6 +189,9 @@ export function ProgressOverview({
                 data={graph}
                 className="progress-map-graph"
                 nodeColors={nodeColors}
+                nodeLabels={nodeLabels}
+                labelColor={palette?.label}
+                showLegend={false}
                 selectedNodeId={selectedConceptId}
                 onNodeSelect={onNodeSelect}
               />
@@ -165,7 +205,7 @@ export function ProgressOverview({
                 {data.concepts.map((concept) => <option key={concept.id} value={concept.id}>{concept.label}</option>)}
               </select>
               <h3 id="selected-concept-title">{selectedConcept.label}</h3>
-              <span className={'progress-level progress-level-' + selectedConcept.level}>{levelLabels[selectedConcept.level]}</span>
+              <span className={'progress-level progress-level-' + selectedConcept.level}>{levelMarks[selectedConcept.level]} {levelLabels[selectedConcept.level]}</span>
               {selectedConcept.description && <p className="progress-concept-description">{selectedConcept.description}</p>}
               {selectedConcept.level === 'unknown' ? (
                 <p className="progress-detail-empty">Aún no hay resultados calificados asociados a este concepto.</p>
@@ -211,7 +251,6 @@ export function ProgressOverview({
           </aside>
         </div>
       </section>
-      <p className="progress-dependency-note"><strong>Dependencias:</strong> las flechas van desde cada prerrequisito hacia el concepto que depende de él. Un concepto sin evidencia se muestra como “Sin evaluar”.</p>
       <section className="progress-exams-section" aria-labelledby="recent-exams-title">
         <header className="progress-section-heading"><div><h2 id="recent-exams-title">Exámenes recientes</h2><p>{isPreview ? 'Resultados de muestra para esta vista previa.' : 'Tus entregas más recientes en este curso. Solo el primer intento calificado de cada examen cambia tu dominio.'}</p></div></header>
         {data.recentExams.length ? <ol className="progress-exam-list">

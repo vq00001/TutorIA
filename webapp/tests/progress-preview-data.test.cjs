@@ -83,8 +83,8 @@ test('rechaza fechas inválidas y admite listas sin resultados', () => {
 const previewPage = readFileSync(path.resolve(__dirname, '../src/pages/ProgressOverview.tsx'), 'utf8')
 const previewCss = readFileSync(path.resolve(__dirname, '../src/prototypes/progressPreview/progress-preview.css'), 'utf8')
 
-test('muestra los exámenes después del aviso de dependencias', () => {
-  const dependency = previewPage.indexOf('className="progress-dependency-note"')
+test('explica las dependencias en la leyenda, antes de los exámenes', () => {
+  const dependency = previewPage.indexOf('className="progress-legend-arrow"')
   const exams = previewPage.indexOf('className="progress-exams-section"')
   assert.ok(dependency >= 0 && exams > dependency)
 })
