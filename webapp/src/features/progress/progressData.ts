@@ -29,7 +29,18 @@ export interface RecentExamResult {
   conceptIds: string[]
 }
 export interface ProgressViewData { concepts: ConceptProgress[]; recentExams: RecentExamResult[] }
-export interface ProgressSummary { total: number; evaluated: number; mastered: number; reinforce: number }
+export interface ProgressSummary {
+  total: number
+  evaluated: number
+  mastered: number
+  developing: number
+  reinforce: number
+  unknown: number
+  /** Conceptos evaluados cuyo nivel aún depende de muy poca evidencia. */
+  lowEvidence: number
+  /** Métrica del curso: conceptos dominados sobre el total, en porcentaje entero. */
+  masteredPercent: number
+}
 export interface ApiConceptMastery { conceptId: string; label: string; evidenceCount: number; retiredEvidenceCount: number; evidenceExamCount: number; score: number; level: string }
 export interface ApiRecentExam { id: string; examId: string; title: string; status: RecentExamStatus; completedAt: string; score: number | null; countsForMastery: boolean; conceptsEvaluated: number; conceptIds: string[] }
 /** Desempeño en un concepto dentro de un intento entregado. */
@@ -114,12 +125,31 @@ export function parseProgressViewData(input: unknown): ProgressViewData {
   })
   return { concepts, recentExams }
 }
+/** Mínimo de respuestas para considerar estable el nivel de un concepto. */
+export const MIN_STABLE_EVIDENCE = 3
+
+/**
+ * Evidencia baja: menos de MIN_STABLE_EVIDENCE respuestas o todas de un mismo examen.
+ * Un evidenceExamCount de 0 significa que el dato no está disponible y no se considera.
+ */
+export function hasLowEvidence(concept: ConceptProgress): boolean {
+  if (concept.level === 'unknown') return false
+  return concept.evidenceCount < MIN_STABLE_EVIDENCE || concept.evidenceExamCount === 1
+}
+
 export function summarizeProgress(concepts: ConceptProgress[]): ProgressSummary {
+  const count = (level: MasteryLevel) => concepts.filter((concept) => concept.level === level).length
+  const total = concepts.length
+  const mastered = count('mastered')
   return {
-    total: concepts.length,
-    evaluated: concepts.filter((concept) => concept.level !== 'unknown').length,
-    mastered: concepts.filter((concept) => concept.level === 'mastered').length,
-    reinforce: concepts.filter((concept) => concept.level === 'reinforce').length,
+    total,
+    evaluated: total - count('unknown'),
+    mastered,
+    developing: count('developing'),
+    reinforce: count('reinforce'),
+    unknown: count('unknown'),
+    lowEvidence: concepts.filter(hasLowEvidence).length,
+    masteredPercent: total ? Math.round((mastered / total) * 100) : 0,
   }
 }
 export function getRecentExamsForConcept(exams: RecentExamResult[], conceptId: string): RecentExamResult[] {

@@ -115,3 +115,13 @@ test('consulta el desempeño por concepto con su ruta codificada', async () => {
   assert.equal(result.length, 1)
   assert.deepEqual(calls, ['/api/v1/courses/c%2F1/progress/concepts/concept%201/evidence?limit=10'])
 })
+
+test('marca evidencia baja con pocas respuestas o un solo examen', () => {
+  const dataModule = loadTypeScript(path.join(sourceRoot, 'features/progress/progressData.ts'))
+  const concept = (changes) => ({ level: 'developing', evidenceCount: 5, evidenceExamCount: 2, ...changes })
+  assert.equal(dataModule.hasLowEvidence(concept({})), false)
+  assert.equal(dataModule.hasLowEvidence(concept({ evidenceCount: 2 })), true)
+  assert.equal(dataModule.hasLowEvidence(concept({ evidenceExamCount: 1 })), true)
+  assert.equal(dataModule.hasLowEvidence(concept({ evidenceExamCount: 0 })), false)
+  assert.equal(dataModule.hasLowEvidence(concept({ level: 'unknown', evidenceCount: 0 })), false)
+})

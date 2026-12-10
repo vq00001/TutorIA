@@ -5,6 +5,8 @@ import { KnowledgeGraph } from '../components/graph/KnowledgeGraph'
 import { PageHeading } from '../components/ui/PageHeading'
 import {
   getRecentExamsForConcept,
+  hasLowEvidence,
+  MIN_STABLE_EVIDENCE,
   summarizeProgress,
   type ConceptEvidence,
   type MasteryLevel,
@@ -122,10 +124,20 @@ export function ProgressOverview({
     <section className="learning-progress-page" aria-label="Progreso del curso">
       <PageHeading eyebrow={courseName.toLocaleUpperCase('es-CL')} title="Tu progreso" description="Revisa el dominio de los conceptos evaluados en este curso." />
       <section className="progress-summary" aria-label="Resumen de dominio">
-        <div><span><i className="summary-dot" />Conceptos evaluados</span><strong>{summary.evaluated}<small> de {summary.total}</small></strong></div>
-        <div><span><i className="summary-dot summary-dot-mastered" />Dominados</span><strong>{summary.mastered}</strong></div>
-        <div><span><i className="summary-dot summary-dot-reinforce" />Por reforzar</span><strong>{summary.reinforce}</strong></div>
+        <div className="progress-summary-main">
+          <span>Dominio del curso</span>
+          <strong>{summary.masteredPercent}%<small> · {summary.mastered} de {plural(summary.total, 'concepto dominado', 'conceptos dominados')}</small></strong>
+          <small className="progress-summary-secondary">{summary.evaluated} de {summary.total} evaluados</small>
+        </div>
+        <div><span><i className="summary-dot summary-dot-developing" aria-hidden="true" />{levelLabels.developing}</span><strong>{summary.developing}</strong></div>
+        <div><span><i className="summary-dot summary-dot-reinforce" aria-hidden="true" />{levelLabels.reinforce}</span><strong>{summary.reinforce}</strong></div>
+        <div><span><i className="summary-dot summary-dot-unknown" aria-hidden="true" />{levelLabels.unknown}</span><strong>{summary.unknown}</strong></div>
       </section>
+      {summary.lowEvidence > 0 && (
+        <p className="progress-low-evidence-note">
+          {plural(summary.lowEvidence, 'concepto tiene', 'conceptos tienen')} poca evidencia (menos de {MIN_STABLE_EVIDENCE} respuestas o todas de un mismo examen): su nivel puede cambiar con tu próximo examen.
+        </p>
+      )}
       <section className="progress-map-section" aria-labelledby="progress-map-title">
         <header className="progress-section-heading">
           <div><h2 id="progress-map-title">Mapa de dominio</h2><p>El estado se calcula a partir de resultados calificados.</p></div>
@@ -160,6 +172,11 @@ export function ProgressOverview({
               ) : <>
                 <div className="progress-detail-score">{Math.round(selectedConcept.score * 100)}% <small>dominio estimado</small></div>
                 <div className="progress-detail-row"><span>Evidencia acumulada</span><strong>{plural(selectedConcept.evidenceCount, 'respuesta', 'respuestas')}</strong></div>
+                {hasLowEvidence(selectedConcept) && (
+                  <p className="progress-low-evidence-note">
+                    Evidencia baja: {selectedConcept.evidenceExamCount === 1 && selectedConcept.evidenceCount >= MIN_STABLE_EVIDENCE ? 'todas las respuestas vienen de un mismo examen' : `menos de ${MIN_STABLE_EVIDENCE} respuestas`}. Practica con otro examen para confirmar tu nivel.
+                  </p>
+                )}
               </>}
               {(prerequisites.length > 0 || unlocks.length > 0) && <div className="progress-detail-relations">
                 {prerequisites.length > 0 && <p><strong>Depende de:</strong> {prerequisites.join(', ')}</p>}

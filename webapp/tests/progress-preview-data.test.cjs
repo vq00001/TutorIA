@@ -26,7 +26,7 @@ test('valida los datos de muestra y resume los niveles', () => {
   const data = parseProgressViewData(copy(previewProgressData))
   assert.equal(data.concepts.length, 6)
   assert.equal(data.recentExams.length, 3)
-  assert.deepEqual(JSON.parse(JSON.stringify(summarizeProgress(data.concepts))), { total: 6, evaluated: 5, mastered: 3, reinforce: 1 })
+  assert.deepEqual(JSON.parse(JSON.stringify(summarizeProgress(data.concepts))), { total: 6, evaluated: 5, mastered: 3, developing: 1, reinforce: 1, unknown: 1, lowEvidence: 2, masteredPercent: 50 })
 })
 
 test('rechaza conceptos y evaluaciones duplicados', () => {
