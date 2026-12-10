@@ -102,6 +102,19 @@ test('un trabajo fallido se informa sin buscar el examen', async () => {
   assert.equal(calls.length, 2)
 })
 
+test('un fallo con código explica la causa al estudiante', async () => {
+  const { api } = loadExamsApi(({ method }) =>
+    method === 'POST'
+      ? [202, { data: { generationId: 'gen-1', jobId: 'job-1' } }]
+      : [200, { data: { state: 'failed', errorCode: 'EXAM_INVALID_RESPONSE' } }],
+  )
+  await assert.rejects(
+    api.generatePersonalExam('c', { conceptIds: ['x'], questionCount: 1, kind: 'practice', difficulty: 'easy', durationMinutes: 10, formats: ['multiple'] }, { idempotencyKey: 'k' }),
+    /no logró escribir preguntas válidas/,
+  )
+  assert.match(api.generationErrorMessage('DESCONOCIDO'), /No se pudo generar el examen/)
+})
+
 test('los errores conservan el código de la API', async () => {
   const { api } = loadExamsApi(() => [409, { error: 'ATTEMPT_EXPIRED', message: 'El plazo del intento venció.' }])
   await assert.rejects(api.submitExam('c', 'e', 'a', { q: ['o'] }), (error) => {

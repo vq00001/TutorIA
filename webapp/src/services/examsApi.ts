@@ -54,6 +54,22 @@ type ApiReviewedQuestion = Omit<ApiQuestion, 'id'> & {
 
 type JobState = 'queued' | 'running' | 'succeeded' | 'failed'
 
+const GENERATION_ERRORS: Record<string, string> = {
+  EXAM_INVALID_RESPONSE:
+    'El modelo no logró escribir preguntas válidas. Prueba con menos preguntas o menos tipos.',
+  EXAM_PROVIDER_UNAVAILABLE:
+    'El modelo de IA no respondió a tiempo. Inténtalo nuevamente en unos minutos.',
+  EXAM_CONCEPTS_UNAVAILABLE:
+    'Alguno de los conceptos elegidos ya no existe. Actualiza la página y vuelve a elegirlos.',
+  EXAM_SOURCES_CHANGED:
+    'Los documentos del curso cambiaron durante la generación. Inténtalo nuevamente.',
+}
+
+/** Mensaje para el estudiante según el código con que falló la generación. */
+export function generationErrorMessage(code: string | null | undefined): string {
+  return (code && GENERATION_ERRORS[code]) || 'No se pudo generar el examen. Inténtalo nuevamente.'
+}
+
 /** Error de la API con su código estable (p. ej. ATTEMPT_EXPIRED). */
 export class ExamApiError extends Error {
   readonly status: number
@@ -170,13 +186,13 @@ export async function generatePersonalExam(
   const jobUrl = `${coursePath(courseId)}/jobs/${encodeURIComponent(response.data.jobId)}`
   const deadline = Date.now() + GENERATION_TIMEOUT_MS
   for (;;) {
-    const job = await api<{ data: { state: JobState } }>(
+    const job = await api<{ data: { state: JobState; errorCode?: string | null } }>(
       jobUrl,
       'No se pudo consultar la generación.',
       { signal },
     )
     if (job.data.state === 'failed') {
-      throw new Error('No se pudo generar el examen. Inténtalo nuevamente.')
+      throw new Error(generationErrorMessage(job.data.errorCode))
     }
     if (job.data.state === 'succeeded') break
     if (Date.now() >= deadline) {
