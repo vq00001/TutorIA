@@ -79,3 +79,25 @@ export function toggleOption(current: DraftAnswer | undefined, optionId: string,
     ? selected.filter((item) => item !== optionId)
     : [...selected, optionId]
 }
+
+/** "A) ", "(b) " al inicio: la interfaz ya muestra la letra en un círculo. */
+const OPTION_LABEL = /^\s*\(?[A-Za-z]\)\s*/
+
+export function optionText(text: string): string {
+  const stripped = text.replace(OPTION_LABEL, '')
+  return stripped.trim() ? stripped : text
+}
+
+/** Letra que rotula la opción (A, B, C…). */
+export const optionLetter = (index: number) => String.fromCharCode(65 + index)
+
+/** Duración legible entre dos instantes ("12 min 5 s"); null si faltan datos. */
+export function formatDuration(from: string, to: string | null): string | null {
+  if (!to) return null
+  const seconds = Math.round((Date.parse(to) - Date.parse(from)) / 1000)
+  if (!Number.isFinite(seconds) || seconds < 0) return null
+  const minutes = Math.floor(seconds / 60)
+  const rest = seconds % 60
+  if (minutes >= 60) return `${Math.floor(minutes / 60)} h ${minutes % 60} min`
+  return minutes ? `${minutes} min ${rest} s` : `${rest} s`
+}

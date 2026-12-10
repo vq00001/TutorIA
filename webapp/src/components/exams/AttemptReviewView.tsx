@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
-import { ArrowLeft, Check, CircleAlert, FileText, RotateCcw, X } from 'lucide-react'
+import { ArrowLeft, Check, CircleAlert, Clock3, FileText, RotateCcw, X } from 'lucide-react'
 import { Link } from 'react-router-dom'
 
 import {
@@ -9,6 +9,7 @@ import {
   rubricCriteria,
   type AnswerOutcome,
 } from '../../features/exams/examReview'
+import { formatDuration, optionLetter, optionText } from '../../features/exams/examSession'
 import { loadAttemptReview, selfAssessAnswer } from '../../services/examsApi'
 import type { AttemptReview, ReviewedQuestion } from '../../types/exams'
 
@@ -74,6 +75,9 @@ export function AttemptReviewView({
   if (!review) return <div className="page-loading">Cargando revisión…</div>
 
   const pending = pendingSelfAssessments(review)
+  const earned = review.questions.reduce((sum, question) => sum + (question.answer.points ?? 0), 0)
+  const total = review.questions.reduce((sum, question) => sum + question.maxPoints, 0)
+  const duration = formatDuration(review.startedAt, review.submittedAt)
   return (
     <section className="take-exam-page exam-review-page">
       <header className="take-exam-header">
@@ -91,11 +95,30 @@ export function AttemptReviewView({
       </header>
 
       <section className="exam-result-summary" aria-live="polite">
-        <div className="exam-result-score">
-          <span>Puntaje</span>
-          <strong>{review.scorePercent !== null ? `${review.scorePercent}%` : '—'}</strong>
-          <small>Intento {review.attemptNo}</small>
-        </div>
+        <dl className="exam-result-banner">
+          <div>
+            <dt>Porcentaje</dt>
+            <dd className="exam-result-percent">
+              {review.scorePercent !== null ? `${review.scorePercent}%` : '—'}
+            </dd>
+          </div>
+          <div>
+            <dt>Puntaje</dt>
+            <dd>
+              {pending > 0 ? '—' : formatPoints(earned)} / {formatPoints(total)} pts
+            </dd>
+          </div>
+          <div>
+            <dt>Tiempo</dt>
+            <dd>
+              <Clock3 size={14} aria-hidden="true" /> {duration ?? '—'}
+            </dd>
+          </div>
+          <div>
+            <dt>Intento</dt>
+            <dd>N.º {review.attemptNo}</dd>
+          </div>
+        </dl>
         <div className="exam-result-notes">
           {pending > 0 ? (
             <p className="exam-result-pending">
@@ -217,9 +240,10 @@ function ReviewedQuestionCard({
         </div>
       ) : (
         <ul className="review-options" aria-label="Opciones">
-          {question.options.map((option) => {
+          {question.options.map((option, index) => {
             const isSelected = selected.has(option.id)
             const isCorrect = correct.has(option.id)
+            const trueFalse = question.type === 'true-false'
             return (
               <li
                 key={option.id}
@@ -227,10 +251,17 @@ function ReviewedQuestionCard({
                   isSelected && !isCorrect ? 'is-wrong' : ''
                 }`}
               >
-                <span className="review-option-mark" aria-hidden="true">
-                  {isCorrect ? <Check size={13} /> : isSelected ? <X size={13} /> : null}
+                <span
+                  className={`review-option-mark ${trueFalse ? 'is-plain' : ''}`}
+                  aria-hidden="true"
+                >
+                  {trueFalse ? (
+                    isCorrect ? <Check size={14} /> : isSelected ? <X size={14} /> : null
+                  ) : (
+                    optionLetter(index)
+                  )}
                 </span>
-                <span>{option.text}</span>
+                <span className="review-option-text">{optionText(option.text)}</span>
                 <span className="review-option-tags">
                   {isSelected && <em>Tu respuesta</em>}
                   {isCorrect && <em>Correcta</em>}

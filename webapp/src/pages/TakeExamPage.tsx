@@ -12,6 +12,8 @@ import {
   formatRemaining,
   isAnswered,
   loadDraft,
+  optionLetter,
+  optionText,
   remainingSeconds,
   saveDraft,
   toggleOption,
@@ -402,10 +404,12 @@ function ExamRunner({
                           }))
                         }
                       >
-                        <span className="answer-marker" aria-hidden="true">
-                          {multiple ? (selected ? '✓' : '') : String.fromCharCode(65 + index)}
-                        </span>
-                        <span>{option.text}</span>
+                        {current.type !== 'true-false' && (
+                          <span className="answer-marker" aria-hidden="true">
+                            {multiple ? (selected ? '✓' : '') : optionLetter(index)}
+                          </span>
+                        )}
+                        <span>{optionText(option.text)}</span>
                       </button>
                     )
                   })}
@@ -496,7 +500,7 @@ function ExamRunner({
                 <button className="secondary-button" onClick={() => setConfirming(false)}>
                   Seguir respondiendo
                 </button>
-                <button className="primary-button" onClick={() => void submit()}>
+                <button className="danger-button" onClick={() => void submit()}>
                   Entregar
                 </button>
               </div>
@@ -509,19 +513,18 @@ function ExamRunner({
             </p>
           )}
 
-          <button
-            className="submit-exam-button"
-            onClick={requestSubmit}
-            disabled={submitting || confirming}
-          >
-            {submitting ? (
-              'Entregando…'
-            ) : (
-              <>
-                <Send size={16} /> Entregar examen
-              </>
-            )}
-          </button>
+          {/* Durante la confirmación solo quedan sus dos botones. */}
+          {!confirming && (
+            <button className="submit-exam-button" onClick={requestSubmit} disabled={submitting}>
+              {submitting ? (
+                'Entregando…'
+              ) : (
+                <>
+                  <Send size={16} /> Entregar examen
+                </>
+              )}
+            </button>
+          )}
         </aside>
       </div>
     </section>

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Sparkles } from 'lucide-react'
+import { LoaderCircle, Sparkles } from 'lucide-react'
 
 import { generatePersonalExam } from '../../services/examsApi'
 import type { ExamDifficulty, ExamKind, ExamQuestionType } from '../../types/exams'
@@ -58,6 +58,13 @@ export function ExamBuilder({
   const availableIds = new Set(topics.map((topic) => topic.id))
   const conceptIds = selectedTopics.filter((id) => availableIds.has(id))
   const allTopicsSelected = topics.length > 0 && conceptIds.length === topics.length
+
+  // Deja de esperar en pantalla; la generación sigue en el servidor y el examen
+  // aparecerá en la lista cuando esté listo.
+  const stopWaiting = () => {
+    controller.current?.abort()
+    setBusy(false)
+  }
 
   const toggle = <T,>(value: T, current: T[], set: (values: T[]) => void) => {
     set(current.includes(value) ? current.filter((item) => item !== value) : [...current, value])
@@ -248,6 +255,26 @@ export function ExamBuilder({
           <small className="exam-hint">Elige entre 1 y {MAX_QUESTIONS} preguntas.</small>
         )}
       </div>
+      {busy && (
+        <div className="exam-generating-backdrop">
+          <div
+            className="exam-generating-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="exam-generating-title"
+            aria-describedby="exam-generating-text"
+          >
+            <LoaderCircle className="exam-generating-spinner" size={30} aria-hidden="true" />
+            <h2 id="exam-generating-title">Generando tu examen…</h2>
+            <p id="exam-generating-text">
+              Puede tardar unos minutos. Te llevaremos al examen apenas esté listo.
+            </p>
+            <button type="button" className="secondary-button" onClick={stopWaiting} autoFocus>
+              Seguir en segundo plano
+            </button>
+          </div>
+        </div>
+      )}
     </form>
   )
 }

@@ -87,3 +87,21 @@ test('selección única reemplaza y múltiple alterna; respuestas vacías no cue
   assert.equal(session.isAnswered(['a']), true)
   assert.equal(session.isAnswered('respuesta'), true)
 })
+
+test('quita rótulos "A)" del texto de las opciones sin dejarlas vacías', () => {
+  const { optionText, optionLetter } = loadSession()
+  assert.equal(optionText('A) Derivada'), 'Derivada')
+  assert.equal(optionText('(b) Integral'), 'Integral')
+  assert.equal(optionText('  c)Límite'), 'Límite')
+  assert.equal(optionText('Ley 19.300, artículo 11'), 'Ley 19.300, artículo 11')
+  assert.equal(optionText('A)'), 'A)')
+  assert.equal(optionLetter(0) + optionLetter(3), 'AD')
+})
+
+test('formatea la duración del intento', () => {
+  const { formatDuration } = loadSession()
+  assert.equal(formatDuration('2026-01-01T10:00:00Z', '2026-01-01T10:12:05Z'), '12 min 5 s')
+  assert.equal(formatDuration('2026-01-01T10:00:00Z', '2026-01-01T10:00:40Z'), '40 s')
+  assert.equal(formatDuration('2026-01-01T10:00:00Z', '2026-01-01T11:30:00Z'), '1 h 30 min')
+  assert.equal(formatDuration('2026-01-01T10:00:00Z', null), null)
+})
