@@ -554,17 +554,25 @@ paths:
       - $ref: '#/components/parameters/CourseId'
     get:
       tags: [Exams]
-      summary: Lista exámenes pendientes y realizados
+      summary: Lista los exámenes propios con su último intento
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
       responses:
         '200':
-          description: Exámenes
+          description: Exámenes, del más reciente al más antiguo
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ExamSummaryListResponse'
+        '404': { $ref: '#/components/responses/NotFound' }
     post:
       tags: [Exams]
-      summary: Genera un examen sobre un tema
+      summary: Genera un examen sobre conceptos del curso
+      description: >-
+        Los conceptos deben pertenecer al curso. La generación es asincrónica;
+        el examen aparece en el listado cuando el trabajo termina.
       parameters:
         - name: Idempotency-Key
           in: header
@@ -584,6 +592,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/AcceptedExamResponse'
         '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '429': { $ref: '#/components/responses/RateLimited' }
         '422': { $ref: '#/components/responses/ValidationError' }
@@ -595,13 +604,17 @@ paths:
     get:
       tags: [Exams]
       summary: Obtiene las preguntas de un examen
+      description: >-
+        Nunca incluye respuestas correctas, explicaciones, rúbricas ni fuentes.
+        Esos datos solo se entregan en la revisión de un intento entregado.
       responses:
         '200':
-          description: Preguntas sin respuestas correctas
+          description: Preguntas sin datos de corrección
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ExamResponse'
+        '404': { $ref: '#/components/responses/NotFound' }
 
   /courses/{courseId}/jobs/{jobId}:
     parameters:
@@ -625,6 +638,20 @@ paths:
     parameters:
       - $ref: '#/components/parameters/CourseId'
       - $ref: '#/components/parameters/ExamId'
+    get:
+      tags: [Exams]
+      summary: Lista los intentos propios del examen
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        '200':
+          description: Intentos, del más reciente al más antiguo
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AttemptSummaryListResponse' }
+        '404': { $ref: '#/components/responses/NotFound' }
     post:
       tags: [Exams]
       summary: Inicia o recupera el intento activo del examen
@@ -634,8 +661,13 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/AttemptResponse' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { $ref: '#/components/responses/Conflict' }
+        '409':
+          description: El examen fue retirado (EXAM_UNAVAILABLE)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
   /courses/{courseId}/exams/{examId}/attempts/{attemptId}:
     parameters:
       - $ref: '#/components/parameters/CourseId'
@@ -665,6 +697,9 @@ paths:
     post:
       tags: [Exams]
       summary: Entrega las respuestas de un intento
+      description: >-
+        Una segunda entrega de un intento ya entregado devuelve el resultado
+        original y descarta el contenido nuevo.
       requestBody:
         required: true
         content:
@@ -678,8 +713,43 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AttemptResponse'
-        '409': { $ref: '#/components/responses/Conflict' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: El plazo venció (ATTEMPT_EXPIRED) o el examen fue retirado (EXAM_UNAVAILABLE)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
         '422': { $ref: '#/components/responses/ValidationError' }
+  /courses/{courseId}/exams/{examId}/attempts/{attemptId}/review:
+    parameters:
+      - $ref: '#/components/parameters/CourseId'
+      - $ref: '#/components/parameters/ExamId'
+      - name: attemptId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [Exams]
+      summary: Revisión de un intento entregado con soluciones y fuentes
+      description: >-
+        Solo disponible cuando el intento está en needs_review o graded. Incluye
+        opciones correctas, explicación, respuesta esperada y rúbrica de
+        desarrollo, y los documentos fuente de cada pregunta.
+      responses:
+        '200':
+          description: Revisión por pregunta
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AttemptReviewResponse' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: >-
+            El intento no se ha entregado (ATTEMPT_NOT_SUBMITTED) o el examen fue
+            retirado (EXAM_UNAVAILABLE)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
   /courses/{courseId}/exams/{examId}/attempts/{attemptId}/answers/{answerId}/review:
     parameters:
       - $ref: '#/components/parameters/CourseId'
@@ -694,7 +764,11 @@ paths:
         schema: { type: string, format: uuid }
     put:
       tags: [Exams]
-      summary: Revisa manualmente una respuesta de desarrollo
+      summary: Autoevalúa una respuesta de desarrollo
+      description: >-
+        El estudiante asigna puntos a su propia respuesta tras ver la respuesta
+        esperada y la rúbrica. La nota cuenta para el puntaje del intento, pero
+        no como evidencia de dominio.
       requestBody:
         required: true
         content:
@@ -715,14 +789,15 @@ paths:
       - $ref: '#/components/parameters/CourseId'
     get:
       tags: [Learning]
-      summary: Obtiene el progreso del curso
+      summary: Obtiene el dominio estimado de cada concepto del curso
       responses:
         '200':
-          description: Progreso y conceptos dominados
+          description: Dominio por concepto del usuario actual
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/CourseProgressResponse'
+                $ref: '#/components/schemas/ConceptMasteryListResponse'
+        '404': { $ref: '#/components/responses/NotFound' }
 
   /courses/{courseId}/progress/recent-exams:
     parameters:
@@ -740,6 +815,33 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/RecentProgressExamListResponse' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /courses/{courseId}/progress/concepts/{conceptId}/evidence:
+    parameters:
+      - $ref: '#/components/parameters/CourseId'
+      - name: conceptId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [Learning]
+      summary: Desempeño del usuario en un concepto, por intento entregado
+      description: >-
+        Agrupa las preguntas autocorregidas del concepto por intento. Indica si
+        el intento alimenta el dominio (solo el primer intento calificado de
+        cada examen lo hace).
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200':
+          description: Evidencia por intento, de la más reciente a la más antigua
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConceptEvidenceListResponse' }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/ValidationError' }
 
@@ -1327,36 +1429,48 @@ components:
         includeDocuments: { type: boolean, default: true }
     ExamSummary:
       type: object
-      required: [id, courseId, title, topics, durationMinutes, questionCount, status]
+      required: [id, generationId, title, kind, status, durationSeconds, publishedAt, questionCount, lastAttempt]
       properties:
         id: { type: string, format: uuid }
-        courseId: { type: string, format: uuid }
+        generationId: { type: string, format: uuid }
         title: { type: string }
-        type: { type: string }
-        topics: { type: array, items: { type: string } }
-        scheduledAt: { type: string, format: date-time, nullable: true }
-        durationMinutes: { type: integer, minimum: 1 }
-        questionCount: { type: integer, minimum: 1 }
-        status: { type: string, enum: [upcoming, available, completed] }
-        score: { type: number, minimum: 0, maximum: 100, nullable: true }
+        kind: { type: string, enum: [diagnostic, practice] }
+        status:
+          type: string
+          enum: [ready, invalidated]
+          description: invalidated significa que el examen fue retirado (se eliminó una fuente)
+        durationSeconds: { type: integer, minimum: 60, maximum: 7200 }
+        publishedAt: { type: string, format: date-time }
+        questionCount: { type: integer, minimum: 0, maximum: 20 }
+        lastAttempt:
+          allOf: [{ $ref: '#/components/schemas/AttemptSummary' }]
+          nullable: true
+    ExamOption:
+      type: object
+      required: [id, position, text]
+      properties:
+        id: { type: string, format: uuid }
+        position: { type: integer, minimum: 1, maximum: 6 }
+        text: { type: string }
     ExamQuestion:
       type: object
-      required: [id, type, topic, prompt]
+      required: [id, position, kind, prompt, maxPoints, conceptId, conceptLabel, options]
       properties:
         id: { type: string, format: uuid }
-        type: { type: string, enum: [alternatives, multiple, development, true-false] }
-        topic: { type: string }
+        position: { type: integer, minimum: 1, maximum: 20 }
+        kind: { type: string, enum: [alternatives, multiple, development, true_false] }
         prompt: { type: string }
-        options: { type: array, items: { type: string } }
+        maxPoints: { type: number, exclusiveMinimum: 0 }
+        conceptId: { type: string, format: uuid, nullable: true }
+        conceptLabel: { type: string, nullable: true }
+        options: { type: array, items: { $ref: '#/components/schemas/ExamOption' } }
     Exam:
-      type: object
-      required: [id, courseId, title, durationMinutes, questions]
-      properties:
-        id: { type: string, format: uuid }
-        courseId: { type: string, format: uuid }
-        title: { type: string }
-        durationMinutes: { type: integer, minimum: 1 }
-        questions: { type: array, items: { $ref: '#/components/schemas/ExamQuestion' } }
+      allOf:
+        - $ref: '#/components/schemas/ExamSummary'
+        - type: object
+          required: [questions]
+          properties:
+            questions: { type: array, items: { $ref: '#/components/schemas/ExamQuestion' } }
     ExamResponse:
       type: object
       required: [data]
@@ -1369,15 +1483,23 @@ components:
         data: { type: array, items: { $ref: '#/components/schemas/ExamSummary' } }
     GenerateExamRequest:
       type: object
-      required: [topic, questionCount]
+      required: [conceptIds, questionCount]
       properties:
-        topic: { type: string, minLength: 1, maxLength: 255 }
+        conceptIds:
+          type: array
+          minItems: 1
+          maxItems: 20
+          uniqueItems: true
+          items: { type: string, format: uuid }
         questionCount: { type: integer, minimum: 1, maximum: 20 }
+        kind: { type: string, enum: [practice, diagnostic], default: practice }
+        difficulty: { type: string, enum: [easy, medium, hard], default: medium }
         durationMinutes: { type: integer, minimum: 1, maximum: 120, default: 30 }
         questionTypes:
           type: array
           minItems: 1
           maxItems: 4
+          uniqueItems: true
           items: { type: string, enum: [alternatives, multiple, development, true-false] }
     AcceptedExamResponse:
       type: object
@@ -1398,7 +1520,7 @@ components:
           required: [id, kind, targetId, state, attempts, maxAttempts, runAfter, deadlineAt, errorCode, createdAt]
           properties:
             id: { type: string, format: uuid }
-            kind: { type: string, enum: [ingest_document, generate_chat, generate_exam] }
+            kind: { type: string, enum: [ingest_document, generate_chat, generate_exam, generate_lesson] }
             targetId: { type: string, format: uuid }
             state: { type: string, enum: [queued, running, succeeded, failed] }
             attempts: { type: integer }
@@ -1427,60 +1549,106 @@ components:
       properties:
         points: { type: number, minimum: 0, maximum: 999.99999 }
         feedback: { type: string, minLength: 1, maxLength: 10000 }
+    AttemptSummary:
+      type: object
+      required: [id, examId, attemptNo, status, startedAt, deadlineAt, submittedAt, gradedAt, scorePercent]
+      properties:
+        id: { type: string, format: uuid }
+        examId: { type: string, format: uuid }
+        attemptNo: { type: integer, minimum: 1 }
+        status: { type: string, enum: [in_progress, expired, graded, needs_review, invalidated] }
+        startedAt: { type: string, format: date-time }
+        deadlineAt: { type: string, format: date-time }
+        submittedAt: { type: string, format: date-time, nullable: true }
+        gradedAt: { type: string, format: date-time, nullable: true }
+        scorePercent:
+          type: number
+          minimum: 0
+          maximum: 100
+          nullable: true
+          description: Redondeado a dos decimales; solo presente en intentos graded
+    AttemptSummaryListResponse:
+      type: object
+      required: [data]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/AttemptSummary' } }
+    AnswerResult:
+      type: object
+      required: [answerId, questionId, selectedOptionIds, textAnswer, points, feedback, gradeStatus, gradeMethod]
+      properties:
+        answerId: { type: string, format: uuid }
+        questionId: { type: string, format: uuid }
+        selectedOptionIds: { type: array, items: { type: string, format: uuid } }
+        textAnswer: { type: string, nullable: true }
+        points: { type: number, nullable: true }
+        feedback: { type: string, nullable: true }
+        gradeStatus: { type: string, enum: [accepted, needs_review] }
+        gradeMethod: { type: string, enum: [deterministic, manual], nullable: true }
+    Attempt:
+      allOf:
+        - $ref: '#/components/schemas/AttemptSummary'
+        - type: object
+          required: [answers]
+          properties:
+            answers:
+              type: array
+              description: Vacío mientras el intento no se ha entregado
+              items: { $ref: '#/components/schemas/AnswerResult' }
     AttemptResponse:
       type: object
       required: [data]
       properties:
-        data:
-          type: object
-          required: [id, examId, attemptNo, status, startedAt, deadlineAt, submittedAt, gradedAt, scorePercent, answers]
+        data: { $ref: '#/components/schemas/Attempt' }
+    QuestionSource:
+      type: object
+      required: [documentId, title]
+      properties:
+        documentId: { type: string, format: uuid }
+        title: { type: string }
+    ReviewedQuestion:
+      type: object
+      required:
+        - questionId
+        - position
+        - kind
+        - prompt
+        - maxPoints
+        - conceptId
+        - conceptLabel
+        - options
+        - correctOptionIds
+        - explanation
+        - expectedAnswer
+        - rubric
+        - sources
+        - answer
+      properties:
+        questionId: { type: string, format: uuid }
+        position: { type: integer, minimum: 1, maximum: 20 }
+        kind: { type: string, enum: [alternatives, multiple, development, true_false] }
+        prompt: { type: string }
+        maxPoints: { type: number, exclusiveMinimum: 0 }
+        conceptId: { type: string, format: uuid, nullable: true }
+        conceptLabel: { type: string, nullable: true }
+        options: { type: array, items: { $ref: '#/components/schemas/ExamOption' } }
+        correctOptionIds: { type: array, items: { type: string, format: uuid } }
+        explanation: { type: string }
+        expectedAnswer: { type: string, nullable: true }
+        rubric: { type: object, nullable: true, additionalProperties: true }
+        sources: { type: array, items: { $ref: '#/components/schemas/QuestionSource' } }
+        answer: { $ref: '#/components/schemas/AnswerResult' }
+    AttemptReview:
+      allOf:
+        - $ref: '#/components/schemas/AttemptSummary'
+        - type: object
+          required: [questions]
           properties:
-            id: { type: string, format: uuid }
-            examId: { type: string, format: uuid }
-            attemptNo: { type: integer }
-            status: { type: string, enum: [in_progress, expired, graded, needs_review, invalidated] }
-            startedAt: { type: string, format: date-time }
-            deadlineAt: { type: string, format: date-time }
-            submittedAt: { type: string, format: date-time, nullable: true }
-            gradedAt: { type: string, format: date-time, nullable: true }
-            scorePercent: { type: number, nullable: true }
-            answers: { type: array, items: { type: object } }
-    SubmitExamRequest:
-      type: object
-      required: [answers]
-      properties:
-        answers:
-          type: array
-          items:
-            type: object
-            required: [questionId, answer]
-            properties:
-              questionId: { type: string, format: uuid }
-              answer: { type: string }
-    ExamResult:
-      type: object
-      required: [examId, score, answers]
-      properties:
-        examId: { type: string, format: uuid }
-        score: { type: number, minimum: 0, maximum: 100 }
-        answers:
-          type: array
-          items:
-            type: object
-            required: [questionId, answer, correct]
-            properties:
-              questionId: { type: string, format: uuid }
-              answer: { type: string }
-              correctAnswer: { type: string }
-              correct: { type: boolean }
-              explanation: { type: string }
-              usedDocuments: { type: boolean }
-              sourceDocuments: { type: array, items: { $ref: '#/components/schemas/SourceDocument' } }
-    ExamResultResponse:
+            questions: { type: array, items: { $ref: '#/components/schemas/ReviewedQuestion' } }
+    AttemptReviewResponse:
       type: object
       required: [data]
       properties:
-        data: { $ref: '#/components/schemas/ExamResult' }
+        data: { $ref: '#/components/schemas/AttemptReview' }
     GenerateMaterial:
       type: object
       required: [id, courseId, title, type, createdAt]
@@ -1496,20 +1664,37 @@ components:
       required: [data]
       properties:
         data: { type: array, items: { $ref: '#/components/schemas/GenerateMaterial' } }
-    CourseProgress:
+    ConceptMastery:
       type: object
-      required: [courseId, progress, masteredConcepts]
+      required: [conceptId, label, evidenceCount, score, level]
       properties:
-        courseId: { type: string, format: uuid }
-        progress: { type: number, minimum: 0, maximum: 100 }
-        masteredConcepts: { type: integer, minimum: 0 }
-        masteredConceptsChange: { type: number }
-        nextTopic: { type: string }
-    CourseProgressResponse:
+        conceptId: { type: string, format: uuid }
+        label: { type: string }
+        evidenceCount: { type: integer, minimum: 0 }
+        score: { type: number, minimum: 0, maximum: 1 }
+        level: { type: string, enum: [unknown, reinforce, developing, mastered] }
+    ConceptMasteryListResponse:
       type: object
       required: [data]
       properties:
-        data: { $ref: '#/components/schemas/CourseProgress' }
+        data: { type: array, items: { $ref: '#/components/schemas/ConceptMastery' } }
+    ConceptEvidence:
+      type: object
+      required: [attemptId, examId, examTitle, attemptNo, submittedAt, correct, total, countsForMastery]
+      properties:
+        attemptId: { type: string, format: uuid }
+        examId: { type: string, format: uuid }
+        examTitle: { type: string }
+        attemptNo: { type: integer, minimum: 1 }
+        submittedAt: { type: string, format: date-time }
+        correct: { type: integer, minimum: 0, description: Preguntas autocorregidas del concepto con puntaje completo }
+        total: { type: integer, minimum: 1, description: Preguntas autocorregidas del concepto en el intento }
+        countsForMastery: { type: boolean }
+    ConceptEvidenceListResponse:
+      type: object
+      required: [data]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/ConceptEvidence' } }
     RecentProgressExam:
       type: object
       required: [id, examId, title, completedAt, score, conceptsEvaluated, conceptIds]
@@ -1518,7 +1703,7 @@ components:
         examId: { type: string, format: uuid }
         title: { type: string }
         completedAt: { type: string, format: date-time }
-        score: { type: number, minimum: 0, maximum: 100 }
+        score: { type: number, minimum: 0, maximum: 100, description: Redondeado a dos decimales }
         conceptsEvaluated: { type: integer, minimum: 0 }
         conceptIds:
           type: array
