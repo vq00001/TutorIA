@@ -1,64 +1,100 @@
-
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Sparkles } from 'lucide-react'
 
-const FORMATS = [
+import { generatePersonalExam } from '../../services/examsApi'
+import type { ExamDifficulty, ExamKind, ExamQuestionType } from '../../types/exams'
+
+export interface ExamTopic {
+  /** Identificador del concepto en el grafo del curso. */
+  id: string
+  label: string
+}
+
+const FORMATS: [ExamQuestionType, string][] = [
   ['alternatives', 'Alternativas'],
   ['multiple', 'Selección múltiple'],
   ['development', 'Desarrollo'],
   ['true-false', 'Verdadero y falso'],
 ]
+const KINDS: [ExamKind, string][] = [
+  ['practice', 'Práctica personal'],
+  ['diagnostic', 'Diagnóstico'],
+]
+const DIFFICULTIES: [ExamDifficulty, string][] = [
+  ['easy', 'Básica'],
+  ['medium', 'Intermedia'],
+  ['hard', 'Avanzada'],
+]
+const DURATIONS = [10, 15, 20, 30, 45, 60, 90, 120]
+const MAX_QUESTIONS = 20
 
-/** Formulario modular para configurar y solicitar un examen personal. */
+/** Formulario para configurar y solicitar un examen personal sobre conceptos del curso. */
 export function ExamBuilder({
   courseId,
   topics,
   onGenerate,
 }: {
   courseId: string
-  topics: string[]
-  onGenerate: (examId: string, attemptId: string) => void
+  topics: ExamTopic[]
+  onGenerate: (examId: string) => void
 }) {
-  const [type, setType] = useState('Práctica personal')
+  const [kind, setKind] = useState<ExamKind>('practice')
   const [selectedTopics, setSelectedTopics] = useState<string[]>([])
-  const [difficulty, setDifficulty] = useState('Intermedia')
-  const [questionCount, setQuestionCount] = useState(10)
-  const [formats, setFormats] = useState<string[]>(['alternatives'])
+  const [difficulty, setDifficulty] = useState<ExamDifficulty>('medium')
+  const [questionCount, setQuestionCount] = useState('10')
+  const [durationMinutes, setDurationMinutes] = useState(30)
+  const [formats, setFormats] = useState<ExamQuestionType[]>(['alternatives'])
   const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  // Una misma configuración reutiliza la clave: reintentar no crea otra generación.
+  const request = useRef<{ fingerprint: string; key: string } | null>(null)
+  const controller = useRef<AbortController | null>(null)
 
-  const allTopicsSelected =
-    topics.length > 0 &&
-    topics.every((topic) => selectedTopics.includes(topic))
+  useEffect(() => () => controller.current?.abort(), [])
 
-  const toggle = (
-    value: string,
-    current: string[],
-    set: (values: string[]) => void,
-  ) => {
-    set(
-      current.includes(value)
-        ? current.filter((item) => item !== value)
-        : [...current, value],
-    )
+  const count = Number(questionCount)
+  const validCount = Number.isInteger(count) && count >= 1 && count <= MAX_QUESTIONS
+  const availableIds = new Set(topics.map((topic) => topic.id))
+  const conceptIds = selectedTopics.filter((id) => availableIds.has(id))
+  const allTopicsSelected = topics.length > 0 && conceptIds.length === topics.length
+
+  const toggle = <T,>(value: T, current: T[], set: (values: T[]) => void) => {
+    set(current.includes(value) ? current.filter((item) => item !== value) : [...current, value])
   }
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault()
+    if (busy || !validCount || !conceptIds.length || !formats.length) return
+    const input = {
+      conceptIds,
+      questionCount: count,
+      kind,
+      difficulty,
+      durationMinutes,
+      formats,
+    }
+    const fingerprint = JSON.stringify(input)
+    if (request.current?.fingerprint !== fingerprint) {
+      request.current = { fingerprint, key: crypto.randomUUID() }
+    }
+    controller.current?.abort()
+    const abort = new AbortController()
+    controller.current = abort
     setBusy(true)
-
+    setError('')
     try {
-      const { generatePersonalExam } = await import('../../services/examsApi')
-
-      const exam = await generatePersonalExam(courseId, {
-        topics: selectedTopics,
-        questionCount,
-        formats,
+      const exam = await generatePersonalExam(courseId, input, {
+        idempotencyKey: request.current.key,
+        signal: abort.signal,
       })
-
-      onGenerate(exam.examId, exam.attemptId)
+      request.current = null
+      onGenerate(exam.examId)
+    } catch (cause) {
+      if (abort.signal.aborted) return
+      setError(cause instanceof Error ? cause.message : 'No se pudo generar el examen.')
     } finally {
-      setBusy(false)
+      if (!abort.signal.aborted) setBusy(false)
     }
   }
 
@@ -68,7 +104,6 @@ export function ExamBuilder({
         <div className="builder-icon">
           <Sparkles size={16} />
         </div>
-
         <div>
           <h2>Crea un examen personal</h2>
           <p>Practica a tu ritmo con TutorIA</p>
@@ -77,51 +112,45 @@ export function ExamBuilder({
 
       <label className="exam-field">
         Tipo de examen
-        <select
-          value={type}
-          onChange={(event) => setType(event.target.value)}
-        >
-          <option>Práctica personal</option>
-          <option>Diagnóstico</option>
-          <option>Repaso</option>
-          <option>Simulacro</option>
+        <select value={kind} onChange={(event) => setKind(event.target.value as ExamKind)}>
+          {KINDS.map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
         </select>
       </label>
 
       <fieldset className="exam-topic-field">
         <legend>
-          Temas <small>Selecciona uno o más</small>
+          Conceptos <small>Selecciona uno o más</small>
         </legend>
-
         {topics.length ? (
           <>
             <button
               className="exam-select-all"
               type="button"
-              onClick={() =>
-                setSelectedTopics(allTopicsSelected ? [] : topics)
-              }
+              onClick={() => setSelectedTopics(allTopicsSelected ? [] : topics.map((t) => t.id))}
             >
               {allTopicsSelected ? 'Quitar selección' : 'Seleccionar todos'}
             </button>
-
-            <div className="exam-topic-options" aria-label="Temas disponibles">
+            <div className="exam-topic-options" aria-label="Conceptos disponibles">
               {topics.map((topic) => (
-                <label className="exam-check" key={topic}>
+                <label className="exam-check" key={topic.id}>
                   <input
                     type="checkbox"
-                    checked={selectedTopics.includes(topic)}
-                    onChange={() =>
-                      toggle(topic, selectedTopics, setSelectedTopics)
-                    }
+                    checked={selectedTopics.includes(topic.id)}
+                    onChange={() => toggle(topic.id, selectedTopics, setSelectedTopics)}
                   />
-                  {topic}
+                  {topic.label}
                 </label>
               ))}
             </div>
           </>
         ) : (
-          <p className="context-empty">No hay temas para seleccionar.</p>
+          <p className="context-empty">
+            El curso aún no tiene conceptos. Agrega material para generar su mapa.
+          </p>
         )}
       </fieldset>
 
@@ -130,31 +159,45 @@ export function ExamBuilder({
           Dificultad
           <select
             value={difficulty}
-            onChange={(event) => setDifficulty(event.target.value)}
+            onChange={(event) => setDifficulty(event.target.value as ExamDifficulty)}
           >
-            <option>Básica</option>
-            <option>Intermedia</option>
-            <option>Avanzada</option>
+            {DIFFICULTIES.map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
           </select>
         </label>
-
         <label className="exam-field">
           Preguntas
           <input
             type="number"
             min="1"
-            max="50"
+            max={MAX_QUESTIONS}
+            step="1"
             value={questionCount}
-            onChange={(event) =>
-              setQuestionCount(Number(event.target.value))
-            }
+            onChange={(event) => setQuestionCount(event.target.value)}
+            aria-invalid={!validCount}
           />
         </label>
       </div>
 
+      <label className="exam-field">
+        Duración
+        <select
+          value={durationMinutes}
+          onChange={(event) => setDurationMinutes(Number(event.target.value))}
+        >
+          {DURATIONS.map((minutes) => (
+            <option key={minutes} value={minutes}>
+              {minutes} min
+            </option>
+          ))}
+        </select>
+      </label>
+
       <fieldset className="exam-format-field">
         <legend>Formato</legend>
-
         <div>
           {FORMATS.map(([value, label]) => (
             <label className="exam-check" key={value}>
@@ -172,13 +215,12 @@ export function ExamBuilder({
       <button
         className="primary-button exam-generate"
         type="submit"
-        disabled={busy || !selectedTopics.length || !formats.length}
+        disabled={busy || !conceptIds.length || !formats.length || !validCount}
       >
         {busy ? (
           <>
             Preparando
-            <div className="spinner"></div>
-
+            <div className="spinner" aria-hidden="true"></div>
           </>
         ) : (
           <>
@@ -187,11 +229,25 @@ export function ExamBuilder({
         )}
       </button>
 
-      {!selectedTopics.length && (
-        <small className="exam-hint">
-          Elige al menos un tema para continuar.
-        </small>
-      )}
+      <div aria-live="polite">
+        {busy && (
+          <small className="exam-hint">
+            Generar el examen puede tardar unos minutos. Si sales de esta página, aparecerá en tu
+            lista cuando esté listo.
+          </small>
+        )}
+        {error && (
+          <small className="exam-hint exam-error" role="alert">
+            {error}
+          </small>
+        )}
+        {!busy && !error && !conceptIds.length && topics.length > 0 && (
+          <small className="exam-hint">Elige al menos un concepto para continuar.</small>
+        )}
+        {!busy && !error && !validCount && (
+          <small className="exam-hint">Elige entre 1 y {MAX_QUESTIONS} preguntas.</small>
+        )}
+      </div>
     </form>
   )
 }

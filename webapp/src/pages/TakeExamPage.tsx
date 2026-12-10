@@ -5,7 +5,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 
 import { useAppData } from '../contexts/AppDataContext'
 import { loadExamDefinition, submitExam } from '../services/examsApi'
-import type { ExamDefinition } from '../types/exams'
+import type { DraftAnswers, ExamDefinition } from '../types/exams'
 
 const KnowledgeGraph = lazy(() =>
   import('../components/graph/KnowledgeGraph').then((module) => ({
@@ -13,7 +13,7 @@ const KnowledgeGraph = lazy(() =>
   })),
 )
 
-type AnswerMap = Record<string, number[] | string>
+type AnswerMap = DraftAnswers
 
 /** Vista para rendir un examen, guardar avance, marcar preguntas y entregar. */
 export function TakeExamPage() {
@@ -92,14 +92,14 @@ export function TakeExamPage() {
 
   const setChoice = (
     questionId: string,
-    option: number,
+    option: string,
     multiple: boolean,
   ) => {
     if (submitted) return
 
     setAnswers((currentAnswers) => {
       const old = Array.isArray(currentAnswers[questionId])
-        ? (currentAnswers[questionId] as number[])
+        ? (currentAnswers[questionId] as string[])
         : []
 
       const next = multiple
@@ -136,7 +136,6 @@ export function TakeExamPage() {
         course.id,
         exam.id,
         attemptId ?? '',
-        exam.questions,
         answers,
       )
 
@@ -155,20 +154,8 @@ export function TakeExamPage() {
       : Boolean(answer?.trim())
   }
 
-  const isCorrect = (questionId: string) => {
-    const question = questions.find((item) => item.id === questionId)
-
-    if (!question?.correctAnswers) return undefined
-
-    const answer = answers[questionId]
-    const selected = Array.isArray(answer) ? [...answer].sort() : []
-    const expected = [...question.correctAnswers].sort()
-
-    return (
-      selected.length === expected.length &&
-      selected.every((value, index) => value === expected[index])
-    )
-  }
+  // Las soluciones solo llegan en la revisión post-entrega.
+  const isCorrect = (_questionId: string): boolean | undefined => undefined
 
   return (
     <section className="take-exam-page">
@@ -235,25 +222,24 @@ export function TakeExamPage() {
                 </button>
               </div>
 
-              <span className="question-topic">{current.topic}</span>
+              {current.topic && <span className="question-topic">{current.topic}</span>}
               <h2>{current.prompt}</h2>
 
               {(current.type === 'alternatives' ||
                 current.type === 'multiple' ||
                 current.type === 'true-false') && (
                   <div className="answer-options">
-                    {current.options?.map((option, index) => {
+                    {current.options.map((option, index) => {
                       const selected =
-                        (answers[current.id] as number[] | undefined)?.includes(
-                          index,
+                        (answers[current.id] as string[] | undefined)?.includes(
+                          option.id,
                         ) ?? false
 
-                      const correct =
-                        current.correctAnswers?.includes(index) ?? false
+                      const correct = false
 
                       return (
                         <button
-                          key={option}
+                          key={option.id}
                           className={`answer-option ${selected ? 'selected' : ''
                             } ${submitted && correct ? 'answer-correct' : ''
                             } ${submitted && selected && !correct
@@ -263,7 +249,7 @@ export function TakeExamPage() {
                           onClick={() =>
                             setChoice(
                               current.id,
-                              index,
+                              option.id,
                               current.type === 'multiple',
                             )
                           }
@@ -284,7 +270,7 @@ export function TakeExamPage() {
                             )}
                           </span>
 
-                          <span>{option}</span>
+                          <span>{option.text}</span>
 
                           {submitted && selected && !correct && (
                             <X size={15} />
@@ -314,31 +300,6 @@ export function TakeExamPage() {
                 </label>
               )}
 
-              {submitted && current.type !== 'development' && (
-                <div
-                  className={`answer-feedback ${isCorrect(current.id)
-                    ? 'feedback-correct'
-                    : 'feedback-incorrect'
-                    }`}
-                >
-                  <strong>
-                    {isCorrect(current.id)
-                      ? 'Respuesta correcta'
-                      : 'Respuesta incorrecta'}
-                  </strong>
-
-                  {current.explanation && <p>{current.explanation}</p>}
-                </div>
-              )}
-
-              {submitted && current.type === 'development' && (
-                <div className="answer-feedback">
-                  <strong>Respuesta de referencia</strong>
-                  <p>{current.expectedAnswer}</p>
-
-                  {current.explanation && <p>{current.explanation}</p>}
-                </div>
-              )}
             </article>
           )}
 

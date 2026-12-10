@@ -3,7 +3,7 @@ import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { ArrowLeft, BookOpenCheck } from 'lucide-react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 
-import { ExamBuilder } from '../components/exams/ExamBuilder'
+import { ExamBuilder, type ExamTopic } from '../components/exams/ExamBuilder'
 import { ExamCard } from '../components/exams/ExamCard'
 import { useAppData } from '../contexts/AppDataContext'
 import {
@@ -29,16 +29,28 @@ export function ExamPage() {
 
   const [tab, setTab] = useState<ExamTab>('upcoming')
   const [exams, setExams] = useState<ExamSummary[]>([])
+  const [examsState, setExamsState] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [examsError, setExamsError] = useState('')
   const [notice, setNotice] = useState('')
 
-  // Carga de exámenes y temas del curso.
+  // Carga de exámenes del curso; se descarta la respuesta si cambia el curso.
   useEffect(() => {
     if (!courseId) return
-
-    // La UI consume funciones asíncronas; al conectar el backend se conserva este contrato.
-    void loadCourseExams(courseId).then((loadedExams) => {
-      setExams(loadedExams)
-    })
+    const controller = new AbortController()
+    setExams([])
+    setExamsState('loading')
+    setExamsError('')
+    loadCourseExams(courseId, controller.signal)
+      .then((loadedExams) => {
+        setExams(loadedExams)
+        setExamsState('ready')
+      })
+      .catch((cause: unknown) => {
+        if (controller.signal.aborted) return
+        setExamsError(cause instanceof Error ? cause.message : 'No se pudieron cargar los exámenes.')
+        setExamsState('error')
+      })
+    return () => controller.abort()
   }, [courseId])
 
   // Filtrado de exámenes según la pestaña seleccionada.
@@ -54,10 +66,11 @@ export function ExamPage() {
 
   // Los hooks deben ejecutarse antes de cualquier retorno condicional.
   const graph = graphsByCourse[courseId]
-  const topics = useMemo(() => (graph?.nodes ?? []).map((item) => {
+  // Las claves de los nodos del grafo del curso son los IDs de concepto.
+  const topics = useMemo<ExamTopic[]>(() => (graph?.nodes ?? []).map((item) => {
     const [key, attributes] = Array.isArray(item) ? item : [item.key, item.attributes]
     const attrs = attributes ?? {}
-    return String(attrs.label ?? attrs.name ?? attrs.title ?? key)
+    return { id: String(key), label: String(attrs.label ?? attrs.name ?? attrs.title ?? key) }
   }), [graph])
 
   // Estados de carga y errores.
@@ -81,9 +94,9 @@ export function ExamPage() {
     )
   }
 
-  // Agrega un examen personal a la lista.
-  const handleGenerate = (examId: string, _attemptId: string) => {
-    navigate(`/cursos/${course.id}/examen/${examId}?attempt=${encodeURIComponent(_attemptId)}`)
+  // Abre el examen recién generado; la rendición inicia el intento.
+  const handleGenerate = (examId: string) => {
+    navigate(`/cursos/${course.id}/examen/${examId}`)
   }
 
   // Reprograma un examen para dentro de una semana.
@@ -183,6 +196,13 @@ export function ExamPage() {
             </p>
           )}
 
+          {examsState === 'loading' && (
+            <div className="page-loading" role="status">Cargando exámenes…</div>
+          )}
+          {examsState === 'error' && (
+            <div className="load-error" role="alert">{examsError}</div>
+          )}
+
           {/* Lista de exámenes */}
           <div className="exam-card-list">
             {shownExams.map((exam) => (
@@ -196,7 +216,7 @@ export function ExamPage() {
           </div>
 
           {/* Estado vacío */}
-          {shownExams.length === 0 && (
+          {examsState === 'ready' && shownExams.length === 0 && (
             <div className="exam-empty">
               <BookOpenCheck size={25} />
 
@@ -216,6 +236,7 @@ export function ExamPage() {
         {/* Panel lateral */}
         <aside className="exam-aside">
           <ExamBuilder
+            key={course.id}
             courseId={course.id}
             topics={topics}
             onGenerate={handleGenerate}

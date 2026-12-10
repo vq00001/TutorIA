@@ -434,6 +434,12 @@
   text-align: center;
 }
 
+.exam-hint.exam-error {
+  color: var(--red);
+  font-size: 10px;
+  font-weight: 600;
+}
+
 .graph-icon {
   font-size: 17px;
 }
