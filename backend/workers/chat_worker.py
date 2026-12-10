@@ -19,7 +19,14 @@ from ..db.jobs import claim_job, fail_job, recover_jobs, renew_job_lease
 from ..db.vector_search import generation_sources_for_hits, search_course_chunks
 from ..integrations.embeddings import embed
 from ..integrations.llm import chat_completion
+from .exam_worker import exam_failure, process_exam_job
 from .lesson_worker import lesson_failure, process_lesson_job
+
+# Trabajos generativos que comparten este worker, con su procesador y su clasificación de fallos.
+GENERATIVE_JOBS = {
+    "generate_lesson": (process_lesson_job, lesson_failure),
+    "generate_exam": (process_exam_job, exam_failure),
+}
 
 
 def worker_engine():
@@ -209,7 +216,9 @@ def main() -> None:
         while True:
             with engine.begin() as connection:
                 recover_jobs(connection)
-                job = claim_job(connection, "chat-worker", kinds=["generate_chat", "generate_lesson"])
+                job = claim_job(
+                    connection, "chat-worker", kinds=["generate_chat", *GENERATIVE_JOBS]
+                )
             if job is None:
                 time.sleep(2)
                 continue
@@ -221,8 +230,8 @@ def main() -> None:
             )
             heartbeat.start()
             try:
-                if job.kind == "generate_lesson":
-                    process_lesson_job(engine, job, config, space_id)
+                if job.kind in GENERATIVE_JOBS:
+                    GENERATIVE_JOBS[job.kind][0](engine, job, config, space_id)
                 else:
                     process_job(engine, job, config, space_id)
                 print(f"Trabajo procesado: {job.id} ({job.kind})", flush=True)
@@ -233,8 +242,8 @@ def main() -> None:
                 requests.RequestException,
                 SQLAlchemyError,
             ) as exc:
-                if job.kind == "generate_lesson":
-                    error_code, retryable = lesson_failure(exc)
+                if job.kind in GENERATIVE_JOBS:
+                    error_code, retryable = GENERATIVE_JOBS[job.kind][1](exc)
                     print(f"Error al procesar {job.id}: {error_code}", flush=True)
                     if error_code == "JOB_LEASE_LOST":
                         continue
