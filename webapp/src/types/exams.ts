@@ -68,7 +68,8 @@ export interface AnswerResult {
   textAnswer: string | null
   points: number | null
   feedback: string | null
-  gradeStatus: 'accepted' | 'needs_review'
+  /** skipped: autoevaluación omitida; no suma al puntaje ni se puede hacer después. */
+  gradeStatus: 'accepted' | 'needs_review' | 'skipped'
   gradeMethod: 'deterministic' | 'manual' | null
 }
 

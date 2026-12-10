@@ -309,6 +309,20 @@ export async function loadAttemptReview(
 }
 
 /** Autoevaluación de una respuesta de desarrollo. */
+/** Cierra el intento sin autoevaluar el desarrollo pendiente. Es definitivo. */
+export async function skipSelfAssessment(
+  courseId: string,
+  examId: string,
+  attemptId: string,
+): Promise<ExamAttempt> {
+  const response = await api<{ data: ExamAttempt }>(
+    attemptPath(courseId, examId, attemptId, '/review/skip'),
+    'No se pudieron mostrar los resultados.',
+    { method: 'POST' },
+  )
+  return response.data
+}
+
 export async function selfAssessAnswer(
   courseId: string,
   examId: string,

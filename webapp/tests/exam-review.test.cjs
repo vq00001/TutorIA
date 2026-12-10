@@ -83,3 +83,20 @@ test('lee criterios de rúbrica generada e ignora entradas inválidas', () => {
     ],
   )
 })
+
+test('omitir la autoevaluación descuenta el desarrollo y advierte según el examen', () => {
+  const { answerOutcome, scoredPoints, skipImpact, skippedSelfAssessments, SKIP_WARNING } = loadReview()
+  const skipped = question('development', { textAnswer: 'Algo', points: null, gradeStatus: 'skipped', gradeMethod: null }, 2)
+  const choice = question('alternatives', { selectedOptionIds: ['a'], points: 1 })
+  const mixed = { questions: [choice, skipped] }
+  assert.equal(answerOutcome(skipped), 'skipped')
+  assert.equal(skippedSelfAssessments(mixed), 1)
+  assert.deepEqual(plain(scoredPoints(mixed)), { earned: 1, total: 1 })
+  assert.equal(skipImpact(mixed), 'auto_graded_only')
+
+  const onlyDevelopment = { questions: [skipped] }
+  assert.equal(skipImpact(onlyDevelopment), 'no_score')
+  assert.match(SKIP_WARNING.no_score, /sin puntaje/)
+  assert.match(SKIP_WARNING.no_score, /no contará para tu progreso/)
+  assert.match(SKIP_WARNING.auto_graded_only, /corrección automática/)
+})

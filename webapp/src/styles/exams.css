@@ -1277,3 +1277,17 @@
 @media (prefers-reduced-motion: reduce) {
   .exam-generating-spinner { animation: none; }
 }
+
+/* Elegir entre autoevaluar el desarrollo o ver los resultados sin hacerlo. */
+.self-assessment-choice { display: grid; gap: 10px; }
+.self-assessment-choice-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.self-assessment-warning {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--red) 45%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--red) 8%, transparent);
+}
+.self-assessment-warning p { margin: 0; color: var(--text-strong); }
+.exam-review-question.outcome-skipped { border-left-color: var(--border-strong); }

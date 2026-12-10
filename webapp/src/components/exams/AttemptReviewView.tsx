@@ -7,10 +7,15 @@ import {
   answerOutcome,
   pendingSelfAssessments,
   rubricCriteria,
+  scoredPoints,
+  SKIP_WARNING,
+  skipImpact,
+  skippedSelfAssessments,
   type AnswerOutcome,
+  type SkipImpact,
 } from '../../features/exams/examReview'
 import { formatDuration, optionLetter, optionText } from '../../features/exams/examSession'
-import { loadAttemptReview, selfAssessAnswer } from '../../services/examsApi'
+import { loadAttemptReview, selfAssessAnswer, skipSelfAssessment } from '../../services/examsApi'
 import type { AttemptReview, ReviewedQuestion } from '../../types/exams'
 
 const OUTCOME_LABEL: Record<AnswerOutcome, string> = {
@@ -19,7 +24,10 @@ const OUTCOME_LABEL: Record<AnswerOutcome, string> = {
   partial: 'Puntaje parcial',
   unanswered: 'Sin responder',
   pending: 'Pendiente de autoevaluación',
+  skipped: 'Sin autoevaluar',
 }
+
+const questionAnchor = (questionId: string) => `review-question-${questionId}`
 
 const formatPoints = (value: number) =>
   Number.isInteger(value) ? String(value) : value.toFixed(2).replace(/\.?0+$/, '')
@@ -75,8 +83,16 @@ export function AttemptReviewView({
   if (!review) return <div className="page-loading">Cargando revisión…</div>
 
   const pending = pendingSelfAssessments(review)
-  const earned = review.questions.reduce((sum, question) => sum + (question.answer.points ?? 0), 0)
-  const total = review.questions.reduce((sum, question) => sum + question.maxPoints, 0)
+  const skipped = skippedSelfAssessments(review)
+  const { earned, total } = scoredPoints(review)
+  const unscored = skipped > 0 && review.scorePercent === null
+  const goToFirstPending = () => {
+    const first = review.questions.find((question) => question.answer.gradeStatus === 'needs_review')
+    if (!first) return
+    const target = document.getElementById(questionAnchor(first.questionId))
+    target?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    target?.querySelector<HTMLInputElement>('input')?.focus({ preventScroll: true })
+  }
   const duration = formatDuration(review.startedAt, review.submittedAt)
   return (
     <section className="take-exam-page exam-review-page">
@@ -105,7 +121,7 @@ export function AttemptReviewView({
           <div>
             <dt>Puntaje</dt>
             <dd>
-              {pending > 0 ? '—' : formatPoints(earned)} / {formatPoints(total)} pts
+              {pending > 0 || unscored ? '—' : `${formatPoints(earned)} / ${formatPoints(total)} pts`}
             </dd>
           </div>
           <div>
@@ -121,23 +137,41 @@ export function AttemptReviewView({
         </dl>
         <div className="exam-result-notes">
           {pending > 0 ? (
-            <p className="exam-result-pending">
-              <CircleAlert size={15} aria-hidden="true" /> Autoevalúa {pending} respuesta
-              {pending === 1 ? '' : 's'} de desarrollo para obtener tu puntaje final.
+            <SelfAssessmentChoice
+              pending={pending}
+              impact={skipImpact(review)}
+              onSelfAssess={goToFirstPending}
+              onSkip={async () => {
+                await skipSelfAssessment(courseId, examId, attemptId)
+                await refresh()
+              }}
+            />
+          ) : skipped > 0 ? (
+            <p>
+              <Check size={15} aria-hidden="true" /> Resultados sin autoevaluación del desarrollo.
             </p>
           ) : (
             <p>
               <Check size={15} aria-hidden="true" /> Examen calificado.
             </p>
           )}
-          <p>
-            El puntaje incluye tu autoevaluación del desarrollo. Tu progreso por concepto solo
-            considera las preguntas de corrección automática
-            {review.attemptNo > 1
-              ? ' y el primer intento de cada examen, así que este reintento no lo modifica.'
-              : '.'}{' '}
-            <Link to={`/cursos/${courseId}/progreso`}>Ver tu progreso</Link>
-          </p>
+          {unscored ? (
+            <p>
+              Omitiste la autoevaluación y todas las preguntas eran de desarrollo: este intento no
+              tiene puntaje y no cuenta para tu progreso.
+            </p>
+          ) : (
+            <p>
+              {skipped > 0
+                ? 'Omitiste la autoevaluación: el puntaje considera solo las preguntas de corrección automática.'
+                : 'El puntaje incluye tu autoevaluación del desarrollo.'}{' '}
+              Tu progreso por concepto solo considera las preguntas de corrección automática
+              {review.attemptNo > 1
+                ? ' y el primer intento de cada examen, así que este reintento no lo modifica.'
+                : '.'}{' '}
+              <Link to={`/cursos/${courseId}/progreso`}>Ver tu progreso</Link>
+            </p>
+          )}
           {error && (
             <p className="exam-hint exam-error" role="alert">
               {error}
@@ -148,7 +182,7 @@ export function AttemptReviewView({
 
       <ol className="exam-review-list">
         {review.questions.map((question) => (
-          <li key={question.questionId}>
+          <li key={question.questionId} id={questionAnchor(question.questionId)}>
             <ReviewedQuestionCard
               question={question}
               onSelfAssess={async (input) => {
@@ -232,6 +266,10 @@ function ReviewedQuestionCard({
           )}
           {answer.gradeStatus === 'needs_review' ? (
             <SelfAssessmentForm maxPoints={question.maxPoints} onSubmit={onSelfAssess} />
+          ) : answer.gradeStatus === 'skipped' ? (
+            <p className="exam-hint">
+              No autoevaluaste esta respuesta, así que no cuenta para el puntaje.
+            </p>
           ) : (
             answer.gradeMethod === 'manual' &&
             answer.feedback && (
@@ -288,6 +326,77 @@ function ReviewedQuestionCard({
         </p>
       )}
     </article>
+  )
+}
+
+/** Pregunta si autoevaluar el desarrollo o ver ya los resultados, advirtiendo qué implica. */
+function SelfAssessmentChoice({
+  pending,
+  impact,
+  onSelfAssess,
+  onSkip,
+}: {
+  pending: number
+  impact: SkipImpact
+  onSelfAssess: () => void
+  onSkip: () => Promise<void>
+}) {
+  const [confirming, setConfirming] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+
+  const skip = async () => {
+    if (saving) return
+    setSaving(true)
+    setError('')
+    try {
+      await onSkip()
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'No se pudieron mostrar los resultados.')
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="self-assessment-choice">
+      <p className="exam-result-pending">
+        <CircleAlert size={15} aria-hidden="true" /> Tienes {pending} respuesta
+        {pending === 1 ? '' : 's'} de desarrollo por autoevaluar. ¿Quieres autoevaluarla
+        {pending === 1 ? '' : 's'}?
+      </p>
+      {confirming ? (
+        <div className="self-assessment-warning" role="alert">
+          <p>{SKIP_WARNING[impact]}</p>
+          <div className="self-assessment-choice-actions">
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={() => setConfirming(false)}
+              disabled={saving}
+            >
+              Volver
+            </button>
+            <button type="button" className="danger-button" onClick={skip} disabled={saving}>
+              {saving ? 'Calculando…' : 'Ver resultados sin autoevaluar'}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="self-assessment-choice-actions">
+          <button type="button" className="primary-button" onClick={onSelfAssess}>
+            Autoevaluar ahora
+          </button>
+          <button type="button" className="secondary-button" onClick={() => setConfirming(true)}>
+            Ver resultados sin autoevaluar
+          </button>
+        </div>
+      )}
+      {error && (
+        <p className="exam-hint exam-error" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
   )
 }
 
