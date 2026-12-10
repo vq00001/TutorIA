@@ -4,14 +4,13 @@ from decimal import Decimal
 from uuid import uuid4
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import insert, update
 from sqlalchemy.exc import IntegrityError, ProgrammingError
-from fastapi.testclient import TestClient
 
 from backend.api import app as http_api
 from backend.api.routes import dependencies
 from backend.db.sessions import issue_session
-
 from db.exam_attempts import (
     ExamAnswer,
     list_attempt_answers,
@@ -175,3 +174,38 @@ def test_recent_progress_exams_return_only_graded_user_results(
     other_course_progress = f"/api/v1/courses/{other_course}/progress/recent-exams"
     assert client.get(other_course_progress, headers=peer_headers).status_code == 404
     assert client.get(endpoint + "?limit=0", headers=owner_headers).status_code == 422
+
+
+def test_concept_evidence_groups_attempts_and_flags_mastery_source(
+    postgres, progress_context, monkeypatch
+):
+    owner, peer, course, _ = progress_context
+    concept = create_concept(postgres, course, label="Derivadas")
+    other_concept = create_concept(postgres, course, label="Integrales")
+    _, exam, (question,) = _exam(postgres, course, [replace(ALTERNATIVES, concept_id=concept)])
+    first = _submit_choice(postgres, course, exam, question, correct=True)
+    retry = _submit_choice(postgres, course, exam, question, correct=False)
+    _, unrelated, (other,) = _exam(
+        postgres, course, [replace(ALTERNATIVES, concept_id=other_concept)]
+    )
+    _submit_choice(postgres, course, unrelated, other, correct=True)
+
+    monkeypatch.setattr(dependencies, "transaction", lambda: nullcontext(postgres))
+    client = TestClient(http_api.app)
+    endpoint = f"/api/v1/courses/{course}/progress/concepts/{concept}/evidence"
+    headers = {"Authorization": f"Bearer {issue_session(postgres, owner)}"}
+
+    response = client.get(endpoint, headers=headers)
+    assert response.status_code == 200
+    latest, earliest = response.json()["data"]
+    assert (latest["attemptId"], latest["attemptNo"]) == (str(retry), 2)
+    assert (latest["correct"], latest["total"], latest["countsForMastery"]) == (0, 1, False)
+    assert (earliest["attemptId"], earliest["examId"]) == (str(first), str(exam))
+    assert (earliest["correct"], earliest["total"], earliest["countsForMastery"]) == (1, 1, True)
+    assert earliest["examTitle"]
+
+    peer_headers = {"Authorization": f"Bearer {issue_session(postgres, peer)}"}
+    assert client.get(endpoint, headers=peer_headers).json()["data"] == []
+    missing = f"/api/v1/courses/{course}/progress/concepts/{uuid4()}/evidence"
+    assert client.get(missing, headers=headers).status_code == 404
+    assert client.get(endpoint + "?limit=0", headers=headers).status_code == 422

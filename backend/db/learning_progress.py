@@ -83,6 +83,54 @@ def list_mastery_evidence(
     return list(conn.execute(stmt).mappings())
 
 
+def list_concept_attempt_evidence(
+    conn: Connection, course_id: UUID, concept_id: UUID, *, limit: int = 20
+) -> list[RowMapping]:
+    """Resume, por intento entregado, las preguntas autocorregidas de un concepto."""
+    if not 1 <= limit <= 100:
+        raise ValueError("limit debe estar entre 1 y 100")
+    answer = answers.alias("evidence_answer")
+    counts_for_mastery = sa.exists(
+        sa.select(mastery_events.c.grade_id)
+        .join(answer, answer.c.id == mastery_events.c.grade_id)
+        .where(
+            *_own_events(course_id),
+            mastery_events.c.concept_id == concept_id,
+            answer.c.attempt_id == exam_attempts.c.id,
+        )
+    )
+    statement = (
+        sa.select(
+            exam_attempts.c.id.label("attempt_id"),
+            exams.c.id.label("exam_id"),
+            exams.c.title.label("exam_title"),
+            exam_attempts.c.attempt_no,
+            exam_attempts.c.submitted_at,
+            sa.func.count().filter(grades.c.points == questions.c.max_points).label("correct"),
+            sa.func.count().label("total"),
+            counts_for_mastery.label("counts_for_mastery"),
+        )
+        .select_from(exam_attempts)
+        .join(exams, exams.c.id == exam_attempts.c.exam_id)
+        .join(generation_runs, generation_runs.c.id == exams.c.generation_id)
+        .join(answers, answers.c.attempt_id == exam_attempts.c.id)
+        .join(grades, grades.c.answer_id == answers.c.id)
+        .join(questions, questions.c.id == answers.c.question_id)
+        .where(
+            generation_runs.c.course_id == course_id,
+            exams.c.status == "ready",
+            exam_attempts.c.status.in_(("graded", "needs_review")),
+            questions.c.concept_id == concept_id,
+            questions.c.kind != "development",
+            grades.c.method == "deterministic",
+        )
+        .group_by(exam_attempts.c.id, exams.c.id, exams.c.title)
+        .order_by(exam_attempts.c.submitted_at.desc(), exam_attempts.c.id)
+        .limit(limit)
+    )
+    return list(conn.execute(statement).mappings())
+
+
 def list_concept_mastery(conn: Connection, course_id: UUID) -> list[RowMapping]:
     """Calcula el dominio de cada concepto visible para el usuario de la transacción."""
     return list(conn.execute(concept_mastery_statement(course_id)).mappings())
