@@ -62,15 +62,18 @@ export function ChatPage() {
   }, [messages])
 
   useEffect(() => {
-    if (data.status !== 'ready' || !lesson || !studySessionId || !courseId || initializedLesson.current === studySessionId) return
-    initializedLesson.current = studySessionId
+    // La sesión puede repetirse entre clases (el backend reutiliza la abierta): se
+    // inicializa una vez por sesión y clase.
+    const lessonKey = `${courseId}:${studySessionId}:${lesson}`
+    if (data.status !== 'ready' || !lesson || !studySessionId || !courseId || initializedLesson.current === lessonKey) return
+    initializedLesson.current = lessonKey
     void (async () => {
       try {
-        let conversationId = getStudyConversation(courseId, studySessionId)
+        let conversationId = getStudyConversation(courseId, studySessionId, lesson)
         if (!conversationId) {
           const conversation = await data.createConversation(courseId)
           conversationId = conversation.id
-          rememberStudyConversation(courseId, studySessionId, conversationId)
+          rememberStudyConversation(courseId, studySessionId, lesson, conversationId)
         }
 
         const params = new URLSearchParams(searchParams)
