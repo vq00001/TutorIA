@@ -3,15 +3,17 @@ import {
   buildProgressViewData,
   type ApiConceptMastery,
   type ApiRecentExam,
+  type ConceptEvidence,
   type ProgressViewData,
 } from '../features/progress/progressData'
 import { authorizedFetch } from './authApi'
 import { responseError } from './utils'
 
-async function getData<T>(courseId: string, endpoint: string, fallback: string): Promise<T> {
+async function getData<T>(courseId: string, endpoint: string, fallback: string, signal?: AbortSignal): Promise<T> {
   const suffix = endpoint ? `/${endpoint}` : ''
   const response = await authorizedFetch(
     `/api/v1/courses/${encodeURIComponent(courseId)}/progress${suffix}`,
+    { signal },
   )
   if (!response.ok) throw new Error(await responseError(response, fallback))
   const body = await response.json() as { data: T }
@@ -27,4 +29,18 @@ export async function loadCourseProgress(
     getData<ApiRecentExam[]>(courseId, 'recent-exams?limit=10', 'No se pudieron cargar los exámenes recientes.'),
   ])
   return buildProgressViewData(mastery, recentExams, graph)
+}
+
+/** Desempeño por intento en un concepto (solo exámenes vigentes). */
+export function loadConceptEvidence(
+  courseId: string,
+  conceptId: string,
+  signal?: AbortSignal,
+): Promise<ConceptEvidence[]> {
+  return getData<ConceptEvidence[]>(
+    courseId,
+    `concepts/${encodeURIComponent(conceptId)}/evidence?limit=10`,
+    'No se pudo cargar el detalle del concepto.',
+    signal,
+  )
 }

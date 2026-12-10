@@ -1,12 +1,39 @@
 import type { GraphologyExport, GraphologyNodeExport } from '../../types'
 
 export type MasteryLevel = 'unknown' | 'reinforce' | 'developing' | 'mastered'
-export interface ConceptProgress { id: string; label: string; parentId: string | null; score: number; evidenceCount: number; level: MasteryLevel; description?: string }
-export interface RecentExamResult { id: string; title: string; completedAt: string; score: number; conceptsEvaluated: number; conceptIds: string[] }
+export interface ConceptProgress {
+  id: string
+  label: string
+  parentId: string | null
+  score: number
+  evidenceCount: number
+  /** Evidencia de exámenes retirados: cuenta para el dominio, pero ya no se puede revisar. */
+  retiredEvidenceCount: number
+  /** Exámenes distintos de los que proviene la evidencia. */
+  evidenceExamCount: number
+  level: MasteryLevel
+  description?: string
+}
+export type RecentExamStatus = 'graded' | 'needs_review'
+export interface RecentExamResult {
+  id: string
+  examId: string
+  title: string
+  status: RecentExamStatus
+  completedAt: string
+  /** Nulo mientras falte autoevaluar el desarrollo. */
+  score: number | null
+  /** Falso en reintentos: no modifican el dominio. */
+  countsForMastery: boolean
+  conceptsEvaluated: number
+  conceptIds: string[]
+}
 export interface ProgressViewData { concepts: ConceptProgress[]; recentExams: RecentExamResult[] }
 export interface ProgressSummary { total: number; evaluated: number; mastered: number; reinforce: number }
-export interface ApiConceptMastery { conceptId: string; label: string; evidenceCount: number; score: number; level: string }
-export interface ApiRecentExam { id: string; examId: string; title: string; completedAt: string; score: number; conceptsEvaluated: number; conceptIds: string[] }
+export interface ApiConceptMastery { conceptId: string; label: string; evidenceCount: number; retiredEvidenceCount: number; evidenceExamCount: number; score: number; level: string }
+export interface ApiRecentExam { id: string; examId: string; title: string; status: RecentExamStatus; completedAt: string; score: number | null; countsForMastery: boolean; conceptsEvaluated: number; conceptIds: string[] }
+/** Desempeño en un concepto dentro de un intento entregado. */
+export interface ConceptEvidence { attemptId: string; examId: string; examTitle: string; attemptNo: number; submittedAt: string; correct: number; total: number; countsForMastery: boolean }
 const levels = new Set<MasteryLevel>(['unknown', 'reinforce', 'developing', 'mastered'])
 function isRecord(value: unknown): value is Record<string, unknown> { return value !== null && typeof value === 'object' && !Array.isArray(value) }
 function validText(value: unknown, field: string, maxLength = 255): string {
@@ -35,6 +62,8 @@ export function parseProgressViewData(input: unknown): ProgressViewData {
     const parentId = item.parentId === null ? null : validText(item.parentId, 'concept.parentId', 100)
     const score = boundedNumber(item.score, 'concept.score', 0, 1)
     const evidenceCount = nonNegativeInteger(item.evidenceCount, 'concept.evidenceCount')
+    const retiredEvidenceCount = item.retiredEvidenceCount === undefined ? 0 : nonNegativeInteger(item.retiredEvidenceCount, 'concept.retiredEvidenceCount')
+    const evidenceExamCount = item.evidenceExamCount === undefined ? 0 : nonNegativeInteger(item.evidenceExamCount, 'concept.evidenceExamCount')
     const description = item.description === undefined ? '' : item.description
     if (typeof description !== 'string' || description.length > 2000) throw new Error('Dato inválido: concept.description')
     if (typeof item.level !== 'string' || !levels.has(item.level as MasteryLevel)) throw new Error('Nivel de dominio inválido')
@@ -42,7 +71,7 @@ export function parseProgressViewData(input: unknown): ProgressViewData {
     if ((level === 'unknown' && evidenceCount !== 0) || (level !== 'unknown' && evidenceCount === 0)) throw new Error('Evidencia incompatible con el nivel de dominio')
     if (ids.has(id)) throw new Error('Identificador de concepto duplicado')
     ids.add(id)
-    return { id, label, parentId, score, evidenceCount, level, description: description.trim() }
+    return { id, label, parentId, score, evidenceCount, retiredEvidenceCount, evidenceExamCount, level, description: description.trim() }
   })
   const conceptsById = new Map(concepts.map((concept) => [concept.id, concept]))
   concepts.forEach((concept) => {
@@ -68,7 +97,11 @@ export function parseProgressViewData(input: unknown): ProgressViewData {
     const title = validText(item.title, 'exam.title')
     const completedAt = validText(item.completedAt, 'exam.completedAt', 40)
     if (!Number.isFinite(Date.parse(completedAt))) throw new Error('Fecha de evaluación inválida')
-    const score = boundedNumber(item.score, 'exam.score', 0, 100)
+    const status = item.status === undefined ? 'graded' : item.status
+    if (status !== 'graded' && status !== 'needs_review') throw new Error('Estado de evaluación inválido')
+    const score = status === 'needs_review' && item.score === null ? null : boundedNumber(item.score, 'exam.score', 0, 100)
+    const examId = item.examId === undefined ? id : validText(item.examId, 'exam.examId', 100)
+    const countsForMastery = item.countsForMastery === undefined ? true : item.countsForMastery === true
     const conceptsEvaluated = nonNegativeInteger(item.conceptsEvaluated, 'exam.conceptsEvaluated')
     if (!Array.isArray(item.conceptIds) || item.conceptIds.length > concepts.length) throw new Error('Conceptos de evaluación inválidos')
     const relatedConceptIds = item.conceptIds.map((conceptId) => validText(conceptId, 'exam.conceptIds', 100))
@@ -77,7 +110,7 @@ export function parseProgressViewData(input: unknown): ProgressViewData {
     if (relatedConceptIds.some((conceptId) => !ids.has(conceptId))) throw new Error('La evaluación referencia un concepto inexistente')
     if (examIds.has(id)) throw new Error('Identificador de evaluación duplicado')
     examIds.add(id)
-    return { id, title, completedAt, score, conceptsEvaluated, conceptIds: relatedConceptIds }
+    return { id, examId, title, status, completedAt, score, countsForMastery, conceptsEvaluated, conceptIds: relatedConceptIds }
   })
   return { concepts, recentExams }
 }
@@ -118,6 +151,8 @@ export function buildProgressViewData(
         parentId: null,
         score: item.score,
         evidenceCount: item.evidenceCount,
+        retiredEvidenceCount: item.retiredEvidenceCount,
+        evidenceExamCount: item.evidenceExamCount,
         level: item.level,
       }
     }),

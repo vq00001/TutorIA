@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useAppData } from '../contexts/AppDataContext'
-import { loadCourseProgress } from '../services/learningProgressApi'
+import { loadConceptEvidence, loadCourseProgress } from '../services/learningProgressApi'
 import type { ProgressViewData } from '../features/progress/progressData'
 import type { GraphologyExport } from '../types'
 import { ProgressOverview } from './ProgressOverview'
@@ -36,11 +36,16 @@ export function CourseProgressPage() {
     return () => { active = false }
   }, [course?.id, graph, status])
 
+  const loadEvidence = useCallback(
+    (conceptId: string, signal: AbortSignal) => loadConceptEvidence(courseId, conceptId, signal),
+    [courseId],
+  )
+
   if (status === 'loading') return <div className="page-loading">Cargando tu progreso…</div>
   if (status === 'error') return <div className="load-error">No se pudo cargar el curso. {loadError}</div>
   if (!course) return <div className="load-error">Curso no encontrado. <Link to="/">Volver a mis cursos</Link></div>
   if (progressState === 'loading') return <div className="page-loading">Cargando tu progreso…</div>
   if (progressState === 'error') return <div className="load-error" role="alert">No se pudo cargar tu progreso. {progressError}</div>
 
-  return <ProgressOverview courseName={course.name} data={data ?? { concepts: [], recentExams: [] }} graph={graph} />
+  return <ProgressOverview courseId={course.id} courseName={course.name} data={data ?? { concepts: [], recentExams: [] }} graph={graph} loadEvidence={loadEvidence} />
 }

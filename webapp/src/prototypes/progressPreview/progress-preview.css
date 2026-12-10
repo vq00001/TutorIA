@@ -50,6 +50,9 @@
 .progress-detail-exam span{color:var(--text-strong);overflow-wrap:anywhere}
 .progress-detail-exam strong{color:var(--text-strong);white-space:nowrap}
 .progress-detail-exam small{grid-column:1/-1;color:var(--text-muted);font-size:10px}
+.progress-retired-note{margin:8px 0 0;padding:7px 9px;border-radius:8px;background:var(--surface-soft);color:var(--text-muted);font-size:10px}
+.progress-exam-row.is-pending .progress-exam-icon{background:color-mix(in srgb,var(--peach) 12%,var(--surface));color:var(--peach)}
+.progress-exam-copy h3 a{color:inherit}
 .progress-detail-empty{margin:10px 0 0;color:var(--text-muted);font-size:11px;overflow-wrap:anywhere}
 .progress-level{justify-self:end;max-width:100%;padding:4px 8px;border-radius:20px;background:color-mix(in srgb,var(--green) 12%,var(--surface));color:var(--green);font-size:10px;font-weight:700;line-height:1.25;text-align:center;white-space:normal;overflow-wrap:anywhere}
 .progress-level-developing{background:color-mix(in srgb,var(--blue) 12%,var(--surface));color:var(--blue)}

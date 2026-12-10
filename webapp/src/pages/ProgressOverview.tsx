@@ -1,13 +1,27 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import type { GraphologyExport, GraphologyEdgeExport, GraphologyNodeExport } from '../types'
 import { KnowledgeGraph } from '../components/graph/KnowledgeGraph'
 import { PageHeading } from '../components/ui/PageHeading'
 import {
   getRecentExamsForConcept,
   summarizeProgress,
+  type ConceptEvidence,
   type MasteryLevel,
   type ProgressViewData,
 } from '../features/progress/progressData'
+
+type EvidenceState =
+  | { conceptId: string; state: 'loading' | 'error'; items: [] }
+  | { conceptId: string; state: 'ready'; items: ConceptEvidence[] }
+
+const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`
+
+function evidenceNote(item: ConceptEvidence): string {
+  if (item.countsForMastery) return 'Cuenta para tu dominio'
+  if (item.attemptNo > 1) return 'Reintento: no cambia tu dominio'
+  return 'Aún no cuenta: falta autoevaluar'
+}
 
 const levelLabels: Record<MasteryLevel, string> = {
   mastered: 'Dominado',
@@ -39,15 +53,20 @@ function graphEdge(edge: GraphologyExport['edges'][number]): { source: string; t
 }
 
 export function ProgressOverview({
+  courseId,
   courseName,
   data,
   graph,
   isPreview = false,
+  loadEvidence,
 }: {
+  courseId?: string
   courseName: string
   data: ProgressViewData
   graph: GraphologyExport
   isPreview?: boolean
+  /** Carga el desempeño por intento del concepto; sin ella se usan los exámenes recientes. */
+  loadEvidence?: (conceptId: string, signal: AbortSignal) => Promise<ConceptEvidence[]>
 }) {
   const initialId = data.concepts.find((concept) => concept.level === 'reinforce')?.id
     ?? data.concepts.find((concept) => concept.level !== 'unknown')?.id
@@ -63,6 +82,19 @@ export function ProgressOverview({
     () => getRecentExamsForConcept(data.recentExams, selectedConceptId),
     [data, selectedConceptId],
   )
+  const [evidence, setEvidence] = useState<EvidenceState | null>(null)
+  useEffect(() => {
+    if (!loadEvidence || !selectedConceptId) return
+    const controller = new AbortController()
+    setEvidence({ conceptId: selectedConceptId, state: 'loading', items: [] })
+    loadEvidence(selectedConceptId, controller.signal)
+      .then((items) => setEvidence({ conceptId: selectedConceptId, state: 'ready', items }))
+      .catch(() => {
+        if (!controller.signal.aborted) setEvidence({ conceptId: selectedConceptId, state: 'error', items: [] })
+      })
+    return () => controller.abort()
+  }, [loadEvidence, selectedConceptId])
+  const conceptEvidence = evidence?.conceptId === selectedConceptId ? evidence : null
   const graphNodes = useMemo(() => graph.nodes.map(graphNode), [graph])
   const graphEdges = useMemo(() => graph.edges.map(graphEdge), [graph])
   const labelsById = useMemo(() => new Map(graphNodes.map((node) => [node.id, node.label])), [graphNodes])
@@ -127,17 +159,34 @@ export function ProgressOverview({
                 <p className="progress-detail-empty">Aún no hay resultados calificados asociados a este concepto.</p>
               ) : <>
                 <div className="progress-detail-score">{Math.round(selectedConcept.score * 100)}% <small>dominio estimado</small></div>
-                <div className="progress-detail-row"><span>Evidencia acumulada</span><strong>{selectedConcept.evidenceCount === 1 ? '1 evidencia' : selectedConcept.evidenceCount + ' evidencias'}</strong></div>
+                <div className="progress-detail-row"><span>Evidencia acumulada</span><strong>{plural(selectedConcept.evidenceCount, 'respuesta', 'respuestas')}</strong></div>
               </>}
               {(prerequisites.length > 0 || unlocks.length > 0) && <div className="progress-detail-relations">
                 {prerequisites.length > 0 && <p><strong>Depende de:</strong> {prerequisites.join(', ')}</p>}
                 {unlocks.length > 0 && <p><strong>Habilita:</strong> {unlocks.join(', ')}</p>}
               </div>}
               <div className="progress-detail-history">
-                <h4>Evaluaciones relacionadas</h4>
-                {relatedExams.length ? relatedExams.slice(0, 2).map((exam) => (
+                <h4>Tu desempeño en este concepto</h4>
+                {selectedConcept.retiredEvidenceCount > 0 && (
+                  <p className="progress-retired-note">
+                    {plural(selectedConcept.retiredEvidenceCount, 'respuesta proviene', 'respuestas provienen')} de exámenes retirados: siguen contando para tu dominio, pero ya no se pueden revisar.
+                  </p>
+                )}
+                {loadEvidence ? (
+                  conceptEvidence?.state === 'loading' || !conceptEvidence ? (
+                    <p className="progress-detail-empty" role="status">Cargando…</p>
+                  ) : conceptEvidence.state === 'error' ? (
+                    <p className="progress-detail-empty" role="alert">No se pudo cargar el detalle de este concepto.</p>
+                  ) : conceptEvidence.items.length ? conceptEvidence.items.slice(0, 4).map((item) => (
+                    <div className="progress-detail-exam" key={item.attemptId}>
+                      <span>{item.examTitle}{item.attemptNo > 1 ? ` (intento ${item.attemptNo})` : ''}</span>
+                      <strong>{item.correct} de {item.total}</strong>
+                      <small>{formatDate(item.submittedAt)} · {evidenceNote(item)}</small>
+                    </div>
+                  )) : <p className="progress-detail-empty">No hay preguntas autocorregidas de este concepto en tus exámenes vigentes.</p>
+                ) : relatedExams.length ? relatedExams.slice(0, 2).map((exam) => (
                   <div className="progress-detail-exam" key={exam.id}>
-                    <span>{exam.title}</span><strong>{exam.score}%</strong><small>{formatDate(exam.completedAt)}</small>
+                    <span>{exam.title}</span><strong>{exam.score === null ? '—' : `${exam.score}%`}</strong><small>{formatDate(exam.completedAt)}</small>
                   </div>
                 )) : <p className="progress-detail-empty">No hay evaluaciones recientes asociadas.</p>}
               </div>
@@ -147,16 +196,26 @@ export function ProgressOverview({
       </section>
       <p className="progress-dependency-note"><strong>Dependencias:</strong> las flechas van desde cada prerrequisito hacia el concepto que depende de él. Un concepto sin evidencia se muestra como “Sin evaluar”.</p>
       <section className="progress-exams-section" aria-labelledby="recent-exams-title">
-        <header className="progress-section-heading"><div><h2 id="recent-exams-title">Exámenes recientes</h2><p>{isPreview ? 'Resultados de muestra para esta vista previa.' : 'Intentos calificados más recientes de este curso.'}</p></div></header>
+        <header className="progress-section-heading"><div><h2 id="recent-exams-title">Exámenes recientes</h2><p>{isPreview ? 'Resultados de muestra para esta vista previa.' : 'Tus entregas más recientes en este curso. Solo el primer intento calificado de cada examen cambia tu dominio.'}</p></div></header>
         {data.recentExams.length ? <ol className="progress-exam-list">
-          {data.recentExams.map((exam) => (
-            <li className="progress-exam-row" key={exam.id}>
-              <span className="progress-exam-icon" aria-hidden="true">✓</span>
-              <div className="progress-exam-copy"><h3>{exam.title}</h3><p>{formatDate(exam.completedAt)} · {exam.conceptsEvaluated} conceptos evaluados</p></div>
-              <strong className="progress-exam-score">{exam.score}%</strong>
-            </li>
-          ))}
-        </ol> : <p className="progress-detail-empty">Todavía no hay exámenes calificados.</p>}
+          {data.recentExams.map((exam) => {
+            const pending = exam.status === 'needs_review'
+            const attemptPath = courseId ? `/cursos/${courseId}/examen/${exam.examId}?attempt=${exam.id}` : null
+            return (
+              <li className={'progress-exam-row' + (pending ? ' is-pending' : '')} key={exam.id}>
+                <span className="progress-exam-icon" aria-hidden="true">{pending ? '✎' : '✓'}</span>
+                <div className="progress-exam-copy">
+                  <h3>{attemptPath ? <Link to={attemptPath}>{exam.title}</Link> : exam.title}</h3>
+                  <p>
+                    {formatDate(exam.completedAt)} · {plural(exam.conceptsEvaluated, 'concepto evaluado', 'conceptos evaluados')}
+                    {pending ? ' · Falta autoevaluar' : !exam.countsForMastery ? ' · Reintento: no cambia tu dominio' : ''}
+                  </p>
+                </div>
+                <strong className="progress-exam-score">{exam.score === null ? '—' : `${exam.score}%`}</strong>
+              </li>
+            )
+          })}
+        </ol> : <p className="progress-detail-empty">Todavía no hay exámenes entregados.</p>}
       </section>
     </section>
   )

@@ -52,3 +52,66 @@ test('consulta dominio y exámenes reales usando el curso codificado', async () 
   assert.equal(result.concepts[0].level, 'developing')
   assert.equal(result.recentExams[0].title, 'Control')
 })
+
+function loadApi(handler) {
+  const dataModule = loadTypeScript(path.join(sourceRoot, 'features/progress/progressData.ts'))
+  const calls = []
+  const apiModule = loadTypeScript(
+    path.join(sourceRoot, 'services/learningProgressApi.ts'),
+    (specifier) => {
+      if (specifier === '../features/progress/progressData') return dataModule
+      if (specifier === './authApi') return {
+        authorizedFetch: async (url) => {
+          calls.push(url)
+          return { ok: true, json: async () => ({ data: handler(url) }) }
+        },
+      }
+      if (specifier === './utils') return { responseError: async () => 'Error de API' }
+      throw new Error('Módulo inesperado: ' + specifier)
+    },
+  )
+  return { apiModule, calls }
+}
+
+const masteryRow = {
+  conceptId: 'concept-1', label: 'Álgebra', evidenceCount: 3, retiredEvidenceCount: 1,
+  evidenceExamCount: 2, score: 0.67, level: 'developing',
+}
+const recentRow = (changes) => ({
+  id: 'attempt-1', examId: 'exam-1', title: 'Control', status: 'graded',
+  completedAt: '2026-11-07T10:00:00Z', score: 80, countsForMastery: true,
+  conceptsEvaluated: 1, conceptIds: ['concept-1'], ...changes,
+})
+const graph = { nodes: [{ key: 'concept-1', attributes: { label: 'Álgebra' } }], edges: [] }
+
+test('conserva la evidencia de retirados y los intentos pendientes de autoevaluar', async () => {
+  const { apiModule } = loadApi((url) =>
+    url.endsWith('/progress')
+      ? [masteryRow]
+      : [recentRow({ id: 'attempt-2', status: 'needs_review', score: null }), recentRow({ countsForMastery: false })],
+  )
+  const result = await apiModule.loadCourseProgress('c', graph)
+  const [concept] = result.concepts
+  assert.equal(concept.retiredEvidenceCount, 1)
+  assert.equal(concept.evidenceExamCount, 2)
+  const [pending, retry] = result.recentExams
+  assert.equal(pending.status, 'needs_review')
+  assert.equal(pending.score, null)
+  assert.equal(retry.countsForMastery, false)
+  assert.equal(retry.examId, 'exam-1')
+})
+
+test('un intento calificado sin puntaje es inválido', async () => {
+  const { apiModule } = loadApi((url) =>
+    url.endsWith('/progress') ? [masteryRow] : [recentRow({ score: null })],
+  )
+  await assert.rejects(apiModule.loadCourseProgress('c', graph), /exam\.score/)
+})
+
+test('consulta el desempeño por concepto con su ruta codificada', async () => {
+  const evidence = [{ attemptId: 'a', examId: 'e', examTitle: 'Control', attemptNo: 1, submittedAt: '2026-11-07T10:00:00Z', correct: 1, total: 2, countsForMastery: true }]
+  const { apiModule, calls } = loadApi(() => evidence)
+  const result = await apiModule.loadConceptEvidence('c/1', 'concept 1')
+  assert.equal(result.length, 1)
+  assert.deepEqual(calls, ['/api/v1/courses/c%2F1/progress/concepts/concept%201/evidence?limit=10'])
+})
