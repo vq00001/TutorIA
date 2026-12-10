@@ -5,7 +5,7 @@ import { loadConceptEvidence, loadCourseProgress } from '../services/learningPro
 import type { ProgressViewData } from '../features/progress/progressData'
 import type { GraphologyExport } from '../types'
 import { ProgressOverview } from './ProgressOverview'
-import '../prototypes/progressPreview/progress-preview.css'
+import '../styles/progress.css'
 
 type LoadState = 'loading' | 'ready' | 'error'
 const EMPTY_GRAPH: GraphologyExport = { nodes: [], edges: [] }

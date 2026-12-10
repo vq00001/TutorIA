@@ -105,3 +105,13 @@ test('la vista explica dependencias en la leyenda y permite elegir conceptos', (
   assert.match(page, /id="progress-concept-select"/)
   assert.match(page, /onNodeSelect=\{onNodeSelect\}/)
 })
+
+test('los estilos de progreso viven en styles/ y se adaptan a pantallas estrechas', () => {
+  const css = readFileSync(path.resolve(__dirname, '../src/styles/progress.css'), 'utf8')
+  const coursePage = readFileSync(path.resolve(__dirname, '../src/pages/CourseProgressPage.tsx'), 'utf8')
+  assert.ok(coursePage.includes("'../styles/progress.css'"))
+  assert.match(css, /\.progress-concept-copy\{[^}]*overflow-wrap:anywhere/)
+  assert.match(css, /@media\(max-width:800px\)\{[^}]*progress-map-layout\{grid-template-columns:minmax\(0,1fr\)\}/)
+  assert.match(css, /@media\(max-width:560px\)/)
+  assert.match(css, /@media\(max-width:360px\)/)
+})
