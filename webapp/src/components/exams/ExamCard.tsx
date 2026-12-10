@@ -22,9 +22,10 @@ export function ExamCard({ exam, courseId }: { exam: ExamSummary; courseId: stri
   const examPath = `/cursos/${courseId}/examen/${exam.id}`
   const attemptPath = attempt ? `${examPath}?attempt=${attempt.id}` : examPath
   const Icon = STATE_ICON[state]
-  const score = state === 'completed' ? attempt?.scorePercent ?? null : null
+  // Un examen retirado conserva el puntaje de su último intento calificado.
+  const score = state === 'completed' || state === 'retired' ? attempt?.scorePercent ?? null : null
   const dateLabel =
-    state === 'completed' && attempt?.submittedAt
+    (state === 'completed' || state === 'retired') && attempt?.submittedAt
       ? `Rendido el ${formatDate(attempt.submittedAt)}`
       : `Creado el ${formatDate(exam.publishedAt)}`
 
@@ -41,7 +42,7 @@ export function ExamCard({ exam, courseId }: { exam: ExamSummary; courseId: stri
         <span><Clock3 size={14} />{exam.durationMinutes} min</span>
         <span>{exam.questionCount} {exam.questionCount === 1 ? 'pregunta' : 'preguntas'}</span>
       </div>
-      {state === 'retired' && <p className="exam-card-note">Se eliminó una de sus fuentes, así que ya no se puede rendir ni revisar.</p>}
+      {state === 'retired' && <p className="exam-card-note">Se eliminó una de sus fuentes: ya no se puede rendir ni revisar. {score !== null ? 'Se conserva tu puntaje y su aporte a tu progreso.' : ''}</p>}
       {state === 'expired' && <p className="exam-card-note">El último intento venció sin entregarse. Puedes comenzar uno nuevo.</p>}
     </div>
     <div className="exam-card-actions">

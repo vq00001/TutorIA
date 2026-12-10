@@ -32,7 +32,7 @@ const TABS: { id: ExamGroup; label: string; intro: string; empty: string }[] = [
   {
     id: 'retired',
     label: 'Retirados',
-    intro: 'Exámenes retirados porque se eliminó alguna de sus fuentes.',
+    intro: 'Exámenes retirados porque se eliminó alguna de sus fuentes. Conservan tu puntaje, pero no sus preguntas.',
     empty: 'No hay exámenes retirados',
   },
 ]

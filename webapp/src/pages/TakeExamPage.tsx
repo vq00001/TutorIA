@@ -177,7 +177,8 @@ function AttemptOutcome({
       'El plazo de este intento venció antes de la entrega, así que no se registraron respuestas.',
     graded: 'Examen entregado y calificado.',
     needs_review: 'Examen entregado. Falta autoevaluar tus respuestas de desarrollo.',
-    invalidated: 'Este examen fue retirado porque se eliminó una de sus fuentes.',
+    invalidated:
+      'Este examen fue retirado porque se eliminó una de sus fuentes. Sus preguntas ya no están disponibles.',
   }
   return (
     <section className="take-exam-page">
