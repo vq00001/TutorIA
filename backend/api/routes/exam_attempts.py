@@ -17,6 +17,7 @@ from ...db.exam_attempts import (
     list_attempt_solutions,
     list_exam_attempts,
     review_development_answer,
+    skip_development_reviews,
     start_exam_attempt,
     submit_exam_attempt,
 )
@@ -64,7 +65,8 @@ class AnswerResult(BaseModel):
     textAnswer: str | None
     points: float | None
     feedback: str | None
-    gradeStatus: Literal["accepted", "needs_review"]
+    # skipped: autoevaluación omitida; no suma al puntaje ni se puede revisar después.
+    gradeStatus: Literal["accepted", "needs_review", "skipped"]
     gradeMethod: Literal["deterministic", "manual"] | None
 
 
@@ -367,6 +369,42 @@ def attempts_review_development(
                 return error_response(422, primary, "Revisa la respuesta y la nota asignada.")
             if primary in ("ATTEMPT_NOT_SUBMITTED", "ANSWER_NOT_PENDING_REVIEW"):
                 return error_response(409, primary, "La respuesta no está pendiente de revisión.")
+        response = _write_error(exc)
+        if response is not None:
+            return response
+        raise
+    return _result(connection, courseId, get_exam_attempt(connection, courseId, attemptId))
+
+
+@router.post(
+    "/{attemptId}/review/skip",
+    response_model=AttemptResponse,
+    responses=_WRITE_ERRORS,
+)
+def attempts_skip_review(
+    courseId: UUID,
+    examId: UUID,
+    attemptId: UUID,
+    connection: AuthenticatedConnection,
+) -> AttemptResponse | JSONResponse:
+    """Cierra el intento sin autoevaluar el desarrollo.
+
+    El puntaje se calcula solo con las preguntas autocorregidas; si todas eran de
+    desarrollo, el intento queda sin puntaje. Es definitivo.
+    """
+    row = _read_attempt(connection, courseId, examId, attemptId)
+    if row is None:
+        return _not_found()
+    if row.status == "invalidated":
+        return error_response(409, "EXAM_UNAVAILABLE", "El examen ya no está disponible.")
+    try:
+        with connection.begin_nested():
+            skip_development_reviews(connection, courseId, attemptId)
+    except DBAPIError as exc:
+        sqlstate = getattr(exc.orig, "sqlstate", None)
+        primary = getattr(getattr(exc.orig, "diag", None), "message_primary", None)
+        if (sqlstate, primary) == ("23514", "ATTEMPT_NOT_PENDING_REVIEW"):
+            return error_response(409, primary, "El intento no tiene autoevaluaciones pendientes.")
         response = _write_error(exc)
         if response is not None:
             return response

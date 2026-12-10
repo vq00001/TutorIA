@@ -8,7 +8,7 @@ from uuid import UUID
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import JSONB, aggregate_order_by
 from sqlalchemy.engine import Connection, RowMapping
-from sqlalchemy.schema import AddConstraint, DropConstraint
+from sqlalchemy.schema import AddConstraint
 
 from .exams import exams, questions
 from .generations import generation_runs
@@ -22,8 +22,10 @@ _question_exam_key = sa.Index(
 )
 
 # Un intento retirado conserva el puntaje que tenía, sin el contenido de sus respuestas.
+# Un intento calificado queda sin puntaje solo si todas sus preguntas eran de desarrollo
+# y el alumno omitió la autoevaluación (lo garantiza app.refresh_exam_attempt_grade).
 _attempt_status_score = sa.CheckConstraint(
-    "(status = 'graded' AND score_percent IS NOT NULL AND score_percent BETWEEN 0 AND 100) "
+    "(status = 'graded' AND (score_percent IS NULL OR score_percent BETWEEN 0 AND 100)) "
     "OR (status = 'invalidated' AND (score_percent IS NULL OR score_percent BETWEEN 0 AND 100)) "
     "OR (status NOT IN ('graded', 'invalidated') AND score_percent IS NULL)",
     name="attempts_score",
@@ -109,7 +111,8 @@ _grade_status_points = sa.CheckConstraint(
     "(method = 'deterministic' AND feedback IS NULL) OR "
     "(method = 'manual' AND ((feedback IS NOT NULL AND char_length(feedback) <= 10000 "
     "AND feedback ~ '[^[:space:]]') OR (feedback IS NULL AND redacted_at IS NOT NULL))))) OR "
-    "(status = 'needs_review' AND points IS NULL AND method IS NULL AND feedback IS NULL)",
+    "(status IN ('needs_review', 'skipped') AND points IS NULL AND method IS NULL "
+    "AND feedback IS NULL)",
     name="grades_status_points",
 )
 
@@ -186,6 +189,13 @@ def review_development_answer(
                 course_id, attempt_id, answer_id, sa.cast(points, sa.Numeric), feedback
             )
         )
+    ).scalar_one()
+
+
+def skip_development_reviews(conn: Connection, course_id: UUID, attempt_id: UUID) -> UUID:
+    """Omite las autoevaluaciones pendientes y cierra el intento con lo autocorregido."""
+    return conn.execute(
+        sa.select(sa.func.app.skip_development_reviews(course_id, attempt_id))
     ).scalar_one()
 
 
@@ -294,15 +304,14 @@ def install_exam_attempts(conn: Connection) -> None:
         conn.exec_driver_sql(
             "ALTER TABLE app.grades ADD COLUMN IF NOT EXISTS redacted_at timestamptz"
         )
-        conn.execute(DropConstraint(_grade_status_points, isolate_from_table=False))
-        conn.execute(AddConstraint(_grade_status_points, isolate_from_table=False))
-    score_rule = conn.exec_driver_sql(
-        "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
-        "WHERE conname = 'attempts_score' AND conrelid = 'app.exam_attempts'::regclass"
-    ).scalar()
-    if score_rule is not None and "invalidated" not in score_rule:
-        conn.execute(DropConstraint(_attempt_status_score, isolate_from_table=False))
-        conn.execute(AddConstraint(_attempt_status_score, isolate_from_table=False))
+    # Las reglas de estado y puntaje cambiaron varias veces; se reemplazan siempre para que
+    # db-init deje cualquier esquema anterior en la versión actual (son tablas pequeñas).
+    for table, constraint in (
+        ("grades", _grade_status_points),
+        ("exam_attempts", _attempt_status_score),
+    ):
+        conn.exec_driver_sql(f"ALTER TABLE app.{table} DROP CONSTRAINT IF EXISTS {constraint.name}")
+        conn.execute(AddConstraint(constraint, isolate_from_table=False))
     _install_attempt_access(conn)
     _install_attempt_writes(conn)
     _install_development_review(conn)
@@ -516,8 +525,12 @@ def _install_development_review(conn: Connection) -> None:
                 score_percent = CASE WHEN result.pending THEN NULL ELSE result.percent END,
                 graded_at = CASE WHEN result.pending THEN NULL ELSE clock_timestamp() END
             FROM (
+                -- Las respuestas omitidas (autoevaluación no hecha) no cuentan en el
+                -- puntaje; si todas lo fueron, el intento queda sin puntaje.
                 SELECT bool_or(g.status = 'needs_review') AS pending,
-                    100 * sum(g.points) / sum(q.max_points) AS percent
+                    100 * sum(g.points) FILTER (WHERE g.status = 'accepted')
+                        / NULLIF(sum(q.max_points) FILTER (WHERE g.status = 'accepted'), 0)
+                        AS percent
                 FROM app.answers AS a
                 JOIN app.grades AS g ON g.answer_id = a.id
                 JOIN app.questions AS q ON q.id = a.question_id
@@ -580,6 +593,47 @@ def _install_development_review(conn: Connection) -> None:
     signature = "app.review_development_answer(uuid, uuid, uuid, numeric, text)"
     conn.exec_driver_sql(f"REVOKE ALL ON FUNCTION {signature} FROM PUBLIC")
     conn.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {signature} TO tutoria_api")
+    conn.exec_driver_sql(
+        """CREATE OR REPLACE FUNCTION app.skip_development_reviews(cid uuid, aid uuid)
+        RETURNS uuid
+        LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+        AS $$
+        DECLARE
+            eid uuid;
+            attempt_status text;
+        BEGIN
+            SELECT a.exam_id INTO eid FROM app.exam_attempts AS a
+            JOIN app.exams AS e ON e.id = a.exam_id
+            JOIN app.generation_runs AS g ON g.id = e.generation_id
+            WHERE a.id = aid AND g.course_id = cid AND g.user_id = app.course_actor();
+            IF NOT FOUND OR NOT app.lock_attempt_exam(cid, eid) THEN
+                RAISE EXCEPTION 'NOT_AUTHORIZED' USING ERRCODE = '42501';
+            END IF;
+            SELECT status INTO attempt_status FROM app.exam_attempts WHERE id = aid FOR UPDATE;
+            IF attempt_status = 'graded' AND EXISTS (
+                SELECT FROM app.answers AS a JOIN app.grades AS g ON g.answer_id = a.id
+                WHERE a.attempt_id = aid AND g.status = 'skipped'
+            ) THEN
+                RETURN aid;  -- Reintento idempotente de la misma omisión.
+            END IF;
+            IF attempt_status <> 'needs_review' THEN
+                RAISE EXCEPTION 'ATTEMPT_NOT_PENDING_REVIEW' USING ERRCODE = '23514';
+            END IF;
+            -- Omitir es definitivo: las respuestas omitidas ya no se pueden autoevaluar.
+            UPDATE app.grades AS g SET status = 'skipped'
+            FROM app.answers AS a
+            WHERE g.answer_id = a.id AND a.attempt_id = aid AND g.status = 'needs_review';
+            PERFORM app.refresh_exam_attempt_grade(aid);
+            RETURN aid;
+        END
+        $$"""
+    )
+    conn.exec_driver_sql(
+        "REVOKE ALL ON FUNCTION app.skip_development_reviews(uuid, uuid) FROM PUBLIC"
+    )
+    conn.exec_driver_sql(
+        "GRANT EXECUTE ON FUNCTION app.skip_development_reviews(uuid, uuid) TO tutoria_api"
+    )
 
 
 def _install_attempt_solutions(conn: Connection) -> None:

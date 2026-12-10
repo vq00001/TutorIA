@@ -784,6 +784,33 @@ paths:
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/ValidationError' }
 
+  /courses/{courseId}/exams/{examId}/attempts/{attemptId}/review/skip:
+    parameters:
+      - $ref: '#/components/parameters/CourseId'
+      - $ref: '#/components/parameters/ExamId'
+      - name: attemptId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      tags: [Exams]
+      summary: Cierra el intento sin autoevaluar el desarrollo
+      description: >-
+        Marca como omitidas (gradeStatus skipped) las respuestas de desarrollo
+        pendientes y califica el intento solo con las preguntas autocorregidas.
+        Si todas eran de desarrollo, el intento queda calificado sin puntaje
+        (scorePercent nulo) y no aporta evidencia de dominio. Es definitivo:
+        las respuestas omitidas ya no se pueden autoevaluar. Repetir la llamada
+        devuelve el mismo intento.
+      responses:
+        '200':
+          description: Intento calificado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AttemptResponse' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
   /courses/{courseId}/progress:
     parameters:
       - $ref: '#/components/parameters/CourseId'
@@ -1589,7 +1616,10 @@ components:
         textAnswer: { type: string, nullable: true }
         points: { type: number, nullable: true }
         feedback: { type: string, nullable: true }
-        gradeStatus: { type: string, enum: [accepted, needs_review] }
+        gradeStatus:
+          type: string
+          enum: [accepted, needs_review, skipped]
+          description: skipped indica una autoevaluación omitida, que no suma al puntaje.
         gradeMethod: { type: string, enum: [deterministic, manual], nullable: true }
     Attempt:
       allOf:

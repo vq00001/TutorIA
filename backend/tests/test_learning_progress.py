@@ -20,6 +20,7 @@ from db.exam_attempts import (
     grades,
     list_attempt_answers,
     review_development_answer,
+    skip_development_reviews,
     start_exam_attempt,
     submit_exam_attempt,
 )
@@ -359,3 +360,61 @@ def test_account_purge_removes_the_users_retired_history_but_keeps_the_course(
     # El curso y el historial del otro miembro siguen intactos.
     assert history(peer, peer_attempt) == {"attempts": 1, "answers": 1, "grades": 1, "events": 1}
     assert postgres.scalar(select(func.count()).where(exams.c.id == peer_exam)) == 1
+
+
+def test_skipping_self_assessment_scores_only_auto_graded_questions(postgres, progress_context):
+    _, _, course, _ = progress_context
+    concept = create_concept(postgres, course, label="Funciones")
+    _, exam, (choice, written) = _exam(
+        postgres,
+        course,
+        [replace(ALTERNATIVES, concept_id=concept), replace(DEVELOPMENT, concept_id=concept)],
+    )
+    attempt = start_exam_attempt(postgres, course, exam)
+    with pytest.raises(IntegrityError, match="ATTEMPT_NOT_PENDING_REVIEW"), postgres.begin_nested():
+        skip_development_reviews(postgres, course, attempt)
+    submit_exam_attempt(
+        postgres,
+        course,
+        attempt,
+        [
+            ExamAnswer(choice["id"], [choice["options"][1]["id"]]),
+            ExamAnswer(written["id"], text_answer="Explicación"),
+        ],
+    )
+    assert list_mastery_evidence(postgres, course, concept) == []
+
+    assert skip_development_reviews(postgres, course, attempt) == attempt
+    row = get_exam_attempt(postgres, course, attempt)
+    # El puntaje sale solo de la alternativa acertada: el desarrollo omitido no resta.
+    assert (row["status"], row["score_percent"]) == ("graded", 100)
+    _, skipped = list_attempt_answers(postgres, course, attempt)
+    assert (skipped["grade_status"], skipped["points"]) == ("skipped", None)
+    # Al cerrar el intento, la alternativa pasa a ser evidencia de dominio.
+    (event,) = list_mastery_evidence(postgres, course, concept)
+    assert event["value"] == 1
+
+    # Omitir es definitivo e idempotente.
+    assert skip_development_reviews(postgres, course, attempt) == attempt
+    with pytest.raises(IntegrityError, match="ANSWER_NOT_PENDING_REVIEW"), postgres.begin_nested():
+        review_development_answer(
+            postgres, course, attempt, skipped["id"], points=Decimal(1), feedback="Tarde"
+        )
+
+
+def test_skipping_an_all_development_attempt_leaves_it_unscored(postgres, progress_context):
+    _, _, course, _ = progress_context
+    concept = create_concept(postgres, course, label="Funciones")
+    _, exam, (written,) = _exam(postgres, course, [replace(DEVELOPMENT, concept_id=concept)])
+    attempt = start_exam_attempt(postgres, course, exam)
+    submit_exam_attempt(
+        postgres, course, attempt, [ExamAnswer(written["id"], text_answer="Explicación")]
+    )
+
+    skip_development_reviews(postgres, course, attempt)
+
+    row = get_exam_attempt(postgres, course, attempt)
+    assert (row["status"], row["score_percent"]) == ("graded", None)
+    assert list_mastery_evidence(postgres, course, concept) == []
+    (mastery,) = list_concept_mastery(postgres, course)
+    assert (mastery["evidence_count"], mastery["level"]) == (0, "unknown")
