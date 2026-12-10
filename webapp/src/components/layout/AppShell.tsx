@@ -41,7 +41,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const routeCourseId = location.pathname.match(/^\/cursos\/([^/]+)/)?.[1]
   const selectedCourse = courses.find((course) => course.id === routeCourseId) ?? courses[0]
   const routeSection = location.pathname.match(/^\/cursos\/[^/]+\/(.*)$/)?.[1]
-  const sectionName = routeSection === 'examenes' ? 'Exámenes' : routeSection === 'materiales' ? 'Materiales' : routeSection === 'roadmap' ? 'Plan de estudio' : routeSection === 'grafo' ? 'Mapa de conceptos' : routeSection === 'chat' ? 'Chat' : routeSection?.startsWith('examen/') ? 'Exámenes' : undefined
+  const sectionName = routeSection === 'examenes' ? 'Exámenes' : routeSection === 'materiales' ? 'Materiales' : routeSection === 'roadmap' ? 'Plan de estudio' : routeSection === 'grafo' ? 'Mapa de conceptos' : routeSection === 'progreso' ? 'Progreso' : routeSection === 'chat' ? 'Chat' : routeSection?.startsWith('examen/') ? 'Exámenes' : undefined
   const panelCourse = courses.find(
     (course) => course.id === coursePanel?.courseId,
   )

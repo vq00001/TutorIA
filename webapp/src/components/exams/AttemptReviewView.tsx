@@ -112,7 +112,8 @@ export function AttemptReviewView({
             considera las preguntas de corrección automática
             {review.attemptNo > 1
               ? ' y el primer intento de cada examen, así que este reintento no lo modifica.'
-              : '.'}
+              : '.'}{' '}
+            <Link to={`/cursos/${courseId}/progreso`}>Ver tu progreso</Link>
           </p>
           {error && (
             <p className="exam-hint exam-error" role="alert">

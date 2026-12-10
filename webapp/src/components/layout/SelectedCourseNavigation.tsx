@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { BookOpen, ChevronRight, FileText, GraduationCap, Map, MessageCircle, Network, Plus } from 'lucide-react'
+import { BookOpen, ChevronRight, FileText, GraduationCap, Map, MessageCircle, Network, Plus, TrendingUp } from 'lucide-react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useAppData } from '../../contexts/AppDataContext'
 import { CHAT_HISTORY_LIMIT, startStudySession } from '../../services/databaseApi'
@@ -101,6 +101,14 @@ export function SelectedCourseNavigation({ course, onNavigate }: Props) {
       >
         <ExamIcon size={15} />
         Exámenes
+      </NavLink>
+
+      <NavLink
+        to={`/cursos/${course.id}/progreso`}
+        onClick={onNavigate}
+      >
+        <TrendingUp size={15} />
+        Progreso
       </NavLink>
 
       <div className="sidebar-expandable-row">
