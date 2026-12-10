@@ -93,12 +93,6 @@ def test_prompt_ends_with_the_expected_shape_after_the_material():
     assert [item["kind"] for item in example["questions"]] == ["true_false", "development"]
 
 
-def test_prompt_lists_questions_to_avoid():
-    prompt = build_exam_prompt(_spec(), [], avoid=["¿Qué es un límite?"])
-    assert "no las repitas" in prompt and "- ¿Qué es un límite?" in prompt
-    assert "no las repitas" not in build_exam_prompt(_spec(), [])
-
-
 def test_question_plan_alternates_requested_types():
     spec = _spec(question_count=5, question_types=["alternatives", "true_false"])
     assert question_plan(spec) == [
@@ -146,8 +140,8 @@ def test_response_in_code_fence_and_extra_questions_are_accepted():
         (_choice(source_ranks=[]), "EXAM_INVALID_SOURCES"),
         (_choice(source_ranks=[3]), "EXAM_INVALID_SOURCES"),
         (_development(expected_answer=" "), "EXAM_INVALID_DEVELOPMENT"),
-        (_development(rubric=None), "EXAM_INVALID_DEVELOPMENT"),
-        (_development(options=["a"]), "EXAM_INVALID_DEVELOPMENT"),
+        (_development(expected_answer="B"), "EXAM_INVALID_DEVELOPMENT"),
+        (_development(expected_answer=None), "EXAM_INVALID_DEVELOPMENT"),
     ],
 )
 def test_invalid_questions_are_rejected(question, code):
@@ -160,6 +154,16 @@ def test_invalid_questions_are_dropped_and_valid_ones_kept():
     assert [question["prompt"] for question in questions] == ["¿Otra?"]
     with pytest.raises(InvalidExamResponse, match="EXAM_NO_VALID_QUESTIONS"):
         _parse([_choice(correct_indices=[9])])
+
+
+def test_development_drops_stray_options_and_falls_back_to_a_generic_rubric():
+    (question,) = _parse(
+        [_development(options=["a", "b"], correct_indices=[0], rubric="texto")],
+        spec=_spec(question_types=["development"]),
+    )
+    assert (question["options"], question["correct_indices"]) == ([], [])
+    assert question["rubric"]["criteria"][0]["name"] == "Respuesta esperada"
+    assert question["expected_answer"] == "Es el límite del cociente incremental."
 
 
 def test_sources_are_deduplicated_and_trimmed_to_valid_ranks():

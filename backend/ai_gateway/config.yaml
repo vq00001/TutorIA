@@ -5,6 +5,12 @@ model_list:
       model: ollama_chat/qwen3:1.7b
       api_base: http://ollama:11434
       think: false
+      # El modelo local genera ~20 tokens/s: un lote de preguntas de examen supera los
+      # 60 s globales y, al cortarse, el router lo reintenta y encola trabajo duplicado.
+      timeout: 300
+      # Con el contexto por defecto (4096) Ollama recorta en silencio el inicio de los
+      # prompts largos. 8192 cabe de sobra en 6 GB de VRAM con un modelo de 1.7B.
+      num_ctx: 8192
 
   # ---------- Alias opcional para proveedores externos ----------
   # Requiere configurar las claves correspondientes antes de usarlo.

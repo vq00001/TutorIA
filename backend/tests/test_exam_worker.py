@@ -143,7 +143,6 @@ def test_worker_requests_only_missing_questions_without_repeats(postgres, worker
     assert llm.call_count == 2
     retry_prompt = llm.call_args.args[1]
     assert "exactamente 2 preguntas" in retry_prompt
-    assert "- ¿Qué describe la derivada?" in retry_prompt
     _role(postgres, owner)
     assert len(list_exam_questions(postgres, course, exam)) == 3
 
@@ -201,6 +200,8 @@ def test_retrieval_interleaves_concepts_within_the_material_budget():
     engine = SimpleNamespace(begin=lambda: nullcontext(None))
     job = SimpleNamespace(requested_by=uuid4(), course_id=uuid4())
     with (
+        # Presupuesto de exactamente tres fragmentos recortados.
+        patch.object(exam_worker, "MATERIAL_CHARS", 3 * exam_worker.FRAGMENT_CHARS),
         patch.object(exam_worker, "set_user_context"),
         patch.object(exam_worker, "embed", side_effect=lambda _c, texts: [[0.0]] * len(texts)),
         patch.object(
@@ -216,7 +217,7 @@ def test_retrieval_interleaves_concepts_within_the_material_budget():
     assert [fragment.concept_id for fragment in fragments] == [first.id, first.id, second.id]
     assert [fragment.rank for fragment in fragments] == [1, 2, 3]
     assert all(len(fragment.text) <= exam_worker.FRAGMENT_CHARS for fragment in fragments)
-    assert sum(len(fragment.text) for fragment in fragments) <= exam_worker.MATERIAL_CHARS
+    assert sum(len(fragment.text) for fragment in fragments) == 3 * exam_worker.FRAGMENT_CHARS
 
 
 def test_a_timed_out_batch_does_not_discard_the_exam():

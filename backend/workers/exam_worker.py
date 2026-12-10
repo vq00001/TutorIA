@@ -28,13 +28,14 @@ from ..integrations.llm import chat_completion
 
 MAX_FRAGMENTS = 8
 # El prompt completo (material + instrucciones) más la respuesta deben caber en el
-# contexto del modelo local (4096 tokens con qwen3:1.7b). Si no cabe, Ollama recorta el
-# inicio del prompt en silencio y el modelo responde sin instrucciones ni material.
-MATERIAL_CHARS = 5000
-FRAGMENT_CHARS = 1500
+# contexto del modelo local (num_ctx 8192 en ai_gateway/config.yaml). Si no cabe, Ollama
+# recorta el inicio del prompt en silencio y el modelo responde sin material.
+# ~9000 caracteres de material son ~2600 tokens; con instrucciones y respuesta quedan ~5500.
+MATERIAL_CHARS = 9000
+FRAGMENT_CHARS = 2000
 MAX_OUTPUT_TOKENS = 2000
 # Lotes pequeños: acotan los tokens de salida y los modelos locales se equivocan menos.
-# Con ~20 tokens/s, 3 preguntas (~500-800 tokens) terminan antes del corte de 60 s del gateway.
+# Con ~20 tokens/s, 3 preguntas (~500-800 tokens) tardan 25-60 s; el gateway corta a los 300 s.
 BATCH_SIZE = 3
 # Llamadas extra permitidas, además de las necesarias, para reponer preguntas descartadas.
 EXTRA_ATTEMPTS = 2
@@ -135,9 +136,10 @@ def llm_attempts(question_count: int) -> int:
 def _generate_questions(config, model_name, spec, fragments, source_count):
     """Pide preguntas por lotes hasta completar las solicitadas o agotar los intentos.
 
-    Cada lote pide los tipos que faltan según el plan y lista las preguntas ya
-    aceptadas para no repetirlas. Si se agotan los intentos con al menos una
-    pregunta válida, se publica un examen más corto en lugar de fallar.
+    Cada lote pide los tipos que faltan según el plan; las preguntas repetidas se
+    descartan (listarlas en el prompt hace que el modelo local las copie). Si se
+    agotan los intentos con al menos una pregunta válida, se publica un examen más
+    corto en lugar de fallar.
     """
     pending = question_plan(spec)
     questions: list[dict] = []
@@ -151,9 +153,7 @@ def _generate_questions(config, model_name, spec, fragments, source_count):
         batch_spec = replace(
             spec, question_count=len(kinds), question_types=tuple(dict.fromkeys(kinds))
         )
-        prompt = build_exam_prompt(
-            batch_spec, fragments, kinds=kinds, avoid=[q["prompt"] for q in questions]
-        )
+        prompt = build_exam_prompt(batch_spec, fragments, kinds=kinds)
         prompts.append(prompt)
         try:
             answer = chat_completion(
