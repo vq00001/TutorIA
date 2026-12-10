@@ -580,3 +580,19 @@ No habilitar overrides de endpoints (`api_base` o `base_url`) desde usuarios.
 Pruebas estáticas: `python -m unittest backend.tests.test_ai_gateway_config -v`
 (desde la raíz, con PyYAML instalado). Las pruebas de gateway real están
 en `backend/tests/test_ai_gateway.py`.
+
+### Preferencias de IA por usuario
+
+La tabla `app.user_ai_settings` se crea con `db-init`; una cuenta sin
+registro utiliza Qwen local. Las credenciales externas se cifran con
+Fernet mediante `AI_SETTINGS_ENCRYPTION_KEY`, compartida por backend y
+chat-worker. Genera una clave una sola vez y consérvala entre reinicios:
+
+```bash
+python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'
+```
+
+Guarda el resultado en `.env`, sin commitearlo. Cambiar esa clave impide
+descifrar las credenciales anteriores. Volver al proveedor local elimina
+la credencial almacenada. La API de persistencia devuelve solo metadatos;
+el acceso a la clave descifrada se reserva al uso interno.
