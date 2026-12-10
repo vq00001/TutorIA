@@ -134,7 +134,7 @@ export function RoadmapPage() {
   const completedCount = completedTopics.size
   const dateLabel = (value: string) => new Intl.DateTimeFormat('es-CL', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
 
-  async function openLesson(nodeId: string, title: string) {
+  async function openLesson(nodeId: string, title: string, resumeSessionId?: string) {
     if (startingRef.current) return
     startingRef.current = true
     setStarting(true)
@@ -142,12 +142,16 @@ export function RoadmapPage() {
     try {
       // Una sesión activa se reutiliza en el backend; cerrar la anterior evita
       // asociar dos nodos distintos al mismo intervalo de estudio.
-      const currentSessions = await listStudySessions(courseId)
-      await Promise.all(currentSessions.filter((item) => !item.endedAt).map((item) => updateStudySession(courseId, item.id, 'finish')))
-      const session = await startStudySession(courseId)
-      localStorage.setItem(`tutoria-study-topic:${courseId}:${session.id}`, title)
+      let sessionId = resumeSessionId
+      if (!sessionId) {
+        const currentSessions = await listStudySessions(courseId)
+        await Promise.all(currentSessions.filter((item) => !item.endedAt).map((item) => updateStudySession(courseId, item.id, 'finish')))
+        const session = await startStudySession(courseId)
+        sessionId = session.id
+        localStorage.setItem(`tutoria-study-topic:${courseId}:${session.id}`, title)
+      }
       setLastTopic(title)
-      const query = new URLSearchParams({ lesson: title, nodeId, origin: 'course', studySession: session.id })
+      const query = new URLSearchParams({ lesson: title, nodeId, origin: 'course', studySession: sessionId })
       navigate(`/cursos/${courseId}/chat?${query}`)
     } catch (error) {
       setSessionError(error instanceof Error ? error.message : 'No se pudo iniciar la clase.')
@@ -399,7 +403,11 @@ export function RoadmapPage() {
             type="button"
             disabled={starting || !nodes.length}
             onClick={() =>
-              continueNode && void openLesson(continueNode.key, continueNode.title)
+              continueNode && void openLesson(
+                continueNode.key,
+                continueNode.title,
+                lastTopic && continueNode.title === lastTopic ? lastSession?.id : undefined,
+              )
             }
           >
             {starting

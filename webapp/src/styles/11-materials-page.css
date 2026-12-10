@@ -201,6 +201,8 @@
 .material-processing {
   color: var(--text-muted);
 }
+.material-ready { display:inline-flex; align-items:center; gap:6px; }
+.material-processing-spinner { flex:none; animation:toast-spin 1.2s linear infinite; }
 
 .material-failed {
   color: #c45b52;

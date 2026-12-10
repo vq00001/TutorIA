@@ -65,7 +65,7 @@ interface AppDataContextValue {
 
   addMaterials: (courseId: string, files: File[]) => Promise<MaterialFile[]>
   removeMaterial: (courseId: string, materialId: string) => Promise<void>
-  refreshMaterials: (courseId: string) => Promise<void>
+  refreshMaterials: (courseId: string) => Promise<MaterialFile[]>
   inviteCourseMember: (courseId: string, email: string) => Promise<void>
   getInvitations: () => Promise<CourseInvitation[]>
   respondToInvitation: (invitationId: string, decision: InvitationDecision) => Promise<InvitationResult>
@@ -387,10 +387,12 @@ export function AppDataProvider({
 
   const refreshMaterials = useCallback(async (courseId: string) => {
     const response = await api.getCourseMaterials(courseId)
+    const materials = response.data.map(adaptMaterial)
     setMaterialsByCourse((current) => ({
       ...current,
-      [courseId]: response.data.map(adaptMaterial),
+      [courseId]: materials,
     }))
+    return materials
   }, [api])
 
   const refreshGraph = useCallback(async (courseId: string) => {

@@ -30,6 +30,11 @@ const lessonProgressToasts = new Map<string, number>()
 
 
 export function ChatPage() {
+  const [searchParams] = useSearchParams()
+  return <ChatPageContent key={searchParams.get('studySession') ?? 'chat'} />
+}
+
+function ChatPageContent() {
   const { courseId } = useParams()
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
@@ -39,7 +44,7 @@ export function ChatPage() {
   const studySessionId = searchParams.get('studySession')
   const nodeId = searchParams.get('nodeId')
   const lessonOrigin = searchParams.get('origin') === 'personal' ? 'personal' : 'course'
-  const [sessionFinished, setSessionFinished] = useState(false)
+  const [finishedSessionId, setFinishedSessionId] = useState<string | null>(null)
   const [sessionStateLoading, setSessionStateLoading] = useState(false)
   const [finishingSession, setFinishingSession] = useState(false)
   const [startingNextSession, setStartingNextSession] = useState(false)
@@ -47,17 +52,21 @@ export function ChatPage() {
   const [graphExpanded, setGraphExpanded] = useState(true)
   const [materialsExpanded, setMaterialsExpanded] = useState(true)
   const [sessionNotice, setSessionNotice] = useState('')
-  const [lessonMarkdown, setLessonMarkdown] = useState('')
+  const [preparedMarkdown, setPreparedMarkdown] = useState<{ sessionId: string; markdown: string } | null>(null)
   const [lessonLoading, setLessonLoading] = useState(false)
   const [lessonRetry, setLessonRetry] = useState(0)
   const initializedLesson = useRef<string | null>(null)
 
   const course = data.courses.find((item) => item.id === courseId)
+  const sessionFinished = finishedSessionId === studySessionId
+  const lessonMarkdown = preparedMarkdown?.sessionId === studySessionId ? preparedMarkdown.markdown : ''
 
   const allMessages = course ? (data.messagesByCourse[course.id] ?? []) : []
   const selectedConversation = searchParams.get('conversation')
   const messages = course
-    ? (selectedConversation ? allMessages.filter((message) => message.conversationId === selectedConversation) : allMessages)
+    ? (selectedConversation
+      ? allMessages.filter((message) => message.conversationId === selectedConversation)
+      : lesson && studySessionId ? [] : allMessages)
     : []
   const lessonMessage: ChatMessage | null = lessonMarkdown && lesson
     ? {
@@ -102,8 +111,8 @@ export function ChatPage() {
       .join('') ?? '·'
 
   useEffect(() => {
-    setSessionFinished(false)
-    setLessonMarkdown('')
+    setFinishedSessionId(null)
+    setPreparedMarkdown(null)
     setSessionNotice('')
     if (!courseId || !studySessionId) {
       setSessionStateLoading(false)
@@ -114,7 +123,7 @@ export function ChatPage() {
     setSessionStateLoading(true)
     void getStudySession(courseId, studySessionId)
       .then((session) => {
-        if (active) setSessionFinished(Boolean(session.endedAt))
+        if (active && session.endedAt) setFinishedSessionId(studySessionId)
       })
       .catch((error: unknown) => {
         if (active) setSessionNotice(error instanceof Error ? error.message : 'No se pudo consultar la sesión.')
@@ -141,7 +150,7 @@ export function ChatPage() {
     const preparationKey = `${courseId}:${studySessionId}:${nodeId}:${lessonOrigin}`
     const cachedLesson = preparedLessons.get(preparationKey)
     if (cachedLesson) {
-      setLessonMarkdown(cachedLesson.markdown)
+      setPreparedMarkdown({ sessionId: studySessionId, markdown: cachedLesson.markdown })
       if (searchParams.get('conversation') !== cachedLesson.conversationId) {
         const params = new URLSearchParams(searchParams)
         params.set('conversation', cachedLesson.conversationId)
@@ -153,7 +162,10 @@ export function ChatPage() {
     setLessonLoading(true)
     let progressId = lessonProgressToasts.get(preparationKey)
     if (progressId === undefined) {
-      progressId = toast.showProgress('Preparando la lección…')
+      progressId = toast.showProgress(
+        'Preparando la lección…',
+        `/cursos/${courseId}/chat?${searchParams.toString()}`,
+      )
       lessonProgressToasts.set(preparationKey, progressId)
     }
 
@@ -188,7 +200,7 @@ export function ChatPage() {
         if (params.get('conversation') !== searchParams.get('conversation')) {
           navigate({ search: params.toString() }, { replace: true })
         }
-        setLessonMarkdown(prepared.markdown)
+        setPreparedMarkdown({ sessionId: studySessionId, markdown: prepared.markdown })
       } catch (error) {
         initializedLesson.current = null
         setSessionNotice(error instanceof Error ? error.message : 'No se pudo iniciar la conversación de estudio.')
@@ -216,7 +228,7 @@ export function ChatPage() {
     try {
       const finishedSession = await updateStudySession(courseId, studySessionId, 'finish')
       if (!finishedSession.endedAt) throw new Error('El servidor no confirmó el cierre de la sesión.')
-      setSessionFinished(true)
+      setFinishedSessionId(studySessionId)
       setSessionNotice('')
     } catch (error) { setSessionNotice(error instanceof Error ? error.message : 'No se pudo finalizar la clase.') }
     finally { setFinishingSession(false) }
@@ -375,7 +387,7 @@ export function ChatPage() {
               </article>
             )}
 
-            {chatMessages.length === 0 && (
+            {chatMessages.length === 0 && !(lesson && studySessionId) && (
               <p className="context-empty">
                 Escribe una pregunta para comenzar.
               </p>

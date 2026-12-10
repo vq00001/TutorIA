@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { BookOpen, ChevronRight, FileText, GraduationCap, Map, MessageCircle, Network, Plus } from 'lucide-react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useAppData } from '../../contexts/AppDataContext'
@@ -20,6 +20,10 @@ export function SelectedCourseNavigation({ course, onNavigate }: Props) {
   const [chatsExpanded, setChatsExpanded] = useState(false)
   const [sessionsExpanded, setSessionsExpanded] = useState(false)
   const activeConversationId = new URLSearchParams(location.search).get('conversation')
+  const studySearchParams = new URLSearchParams(location.search)
+  const activeStudyNodeId = location.pathname === `/cursos/${course.id}/chat` && studySearchParams.has('studySession')
+    ? studySearchParams.get('nodeId')
+    : null
   const roadmapClasses = course
     ? (graphsByCourse[course.id]?.nodes ?? []).map((item, index) => {
       const [key, attributes] = Array.isArray(item) ? item : [item.key, item.attributes]
@@ -38,6 +42,10 @@ export function SelectedCourseNavigation({ course, onNavigate }: Props) {
       .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
       .slice(0, CHAT_HISTORY_LIMIT)
     : []
+
+  useEffect(() => {
+    if (activeStudyNodeId) setSessionsExpanded(true)
+  }, [activeStudyNodeId])
 
   async function startNewChat() {
     setChatCreateError('')
@@ -124,7 +132,7 @@ export function SelectedCourseNavigation({ course, onNavigate }: Props) {
         <NavLink
           to={`/cursos/${course.id}/roadmap`}
           onClick={onNavigate}
-          className="chat-link"
+          className={`chat-link${activeStudyNodeId ? ' active' : ''}`}
         >
           <Map size={15} />
           Sesiones de estudio
@@ -144,13 +152,15 @@ export function SelectedCourseNavigation({ course, onNavigate }: Props) {
         <div className="session-tree-list">
           {roadmapClasses.length ? roadmapClasses.map((lesson) => (
             <button
-              className="session-tree-class"
+              className={`session-tree-class${lesson.key === activeStudyNodeId ? ' session-tree-class-active' : ''}`}
               key={lesson.key}
               type="button"
+              aria-current={lesson.key === activeStudyNodeId ? 'page' : undefined}
+              title={lesson.title}
               onClick={() => void startStudyClass(lesson.key, lesson.title)}
             >
               <span>{String(lesson.number).padStart(2, '0')}</span>
-              {lesson.title}
+              <span>{lesson.title}</span>
             </button>
           )) : (
             <p className="sidebar-list-message">

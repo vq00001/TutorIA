@@ -10,8 +10,10 @@ import { PageHeading } from '../components/ui/PageHeading'
 import { useAppData } from '../contexts/AppDataContext'
 import { compatible_file_formats, isSupportedFile } from '../types'
 import { getGeneratedMaterial, listGeneratedMaterials, type GeneratedMaterial, type GeneratedMaterialSummary } from '../services/databaseApi'
+import { useToast } from '../contexts/ToastContext'
 
 export function MaterialsPage() {
+  const toast = useToast()
   const { courseId } = useParams()
   const {
     status,
@@ -145,16 +147,67 @@ export function MaterialsPage() {
     setBusy(true)
     setNotice('')
     setError('')
+    const progressId = toast.showProgress(`Subiendo ${accepted.length} material${accepted.length === 1 ? '' : 'es'}…`)
     try {
       const result = await addMaterials(course.id, accepted)
-
+      if (result.some((material) => material.status === 'failed')) {
+        throw new Error('No se pudo procesar uno de los materiales.')
+      }
+      const pending = result.filter((material) => material.status === 'queued' || material.status === 'processing')
+      if (pending.length) {
+        toast.updateProgress(
+          progressId,
+          `Procesando ${pending.length}/${result.length} materiales…`,
+          pending.map((material) => material.name).join(' · '),
+        )
+        void monitorUploadedMaterials(course.id, result, progressId)
+      } else {
+        toast.dismiss(progressId)
+        toast.showSuccess(`${result.length} material${result.length === 1 ? '' : 'es'} listo${result.length === 1 ? '' : 's'}.`)
+      }
       setNotice(
         `${result.length} archivo(s) añadido(s) a ${course.name}.`,
       )
     } catch (error) {
-      setError(error instanceof Error ? error.message : 'No se pudieron añadir los archivos.')
+      const message = error instanceof Error ? error.message : 'No se pudieron añadir los archivos.'
+      setError(message)
+      toast.dismiss(progressId)
+      toast.showError(message)
     } finally {
       setBusy(false)
+    }
+  }
+
+  async function monitorUploadedMaterials(courseId: string, uploaded: typeof materials, progressId: number) {
+    const ids = new Set(uploaded.map((material) => material.id))
+    const deadline = Date.now() + 15 * 60_000
+
+    try {
+      let pending = uploaded.filter((material) => material.status === 'queued' || material.status === 'processing')
+      while (pending.length && Date.now() < deadline) {
+        await new Promise((resolve) => window.setTimeout(resolve, 2000))
+        const latest = await refreshMaterials(courseId)
+        const batch = latest.filter((material) => ids.has(material.id))
+        if (batch.length !== ids.size) {
+          throw new Error('No se pudo comprobar el estado de todos los materiales.')
+        }
+        pending = batch.filter((material) => material.status === 'queued' || material.status === 'processing')
+        if (batch.some((material) => material.status === 'failed')) {
+          throw new Error('No se pudo procesar uno de los materiales.')
+        }
+        toast.updateProgress(
+          progressId,
+          `Procesando ${pending.length}/${uploaded.length} materiales…`,
+          pending.map((material) => material.name).join(' · '),
+        )
+      }
+
+      if (pending.length) throw new Error('Se agotó el plazo para procesar los materiales.')
+      toast.dismiss(progressId)
+      toast.showSuccess(`${uploaded.length} material${uploaded.length === 1 ? '' : 'es'} listo${uploaded.length === 1 ? '' : 's'}.`)
+    } catch (cause) {
+      toast.dismiss(progressId)
+      toast.showError(cause instanceof Error ? cause.message : 'No se pudo completar el procesamiento de los materiales.')
     }
   }
 

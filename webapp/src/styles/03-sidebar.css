@@ -160,7 +160,7 @@
   border-radius: 6px;
   background: transparent;
   color: var(--text-muted);
-  opacity: 0;
+  opacity: 1;
 }
 
 .course-nav-item:hover .course-nav-more,
@@ -357,6 +357,7 @@
 
 .sidebar-expandable-row:has(> .chat-link) > .chat-create-button {
   margin-left: auto;
+  margin-right: 4px;
 }
 
 .nav-disclosure:hover, .nav-disclosure:focus-visible { 
@@ -390,7 +391,9 @@
 .session-tree-list { display: grid; gap: 2px; min-width: 0; max-width: 100%; padding-left: 18px; box-sizing: border-box; overflow: hidden; }
 .session-tree-class { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 30px; padding: 0 8px; overflow: hidden; border: 0; border-radius: 7px; background: transparent; color: var(--text-muted); font-size: 10px; text-align: left; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 .session-tree-class:hover, .session-tree-class:focus-visible { background: color-mix(in srgb, var(--mauve) 8%, var(--surface)); color: var(--mauve); }
-.session-tree-class > span { flex: none; width: 20px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.session-tree-class-active { background: color-mix(in srgb, var(--mauve) 12%, var(--surface)); color: var(--mauve); font-weight: 700; }
+.session-tree-class > span:first-child { flex: none; width: 20px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.session-tree-class > span:last-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sidebar-list-message { margin: 4px 8px 6px 25px; color: var(--text-faint); font-size: 10px; }
 
 .nav-count {

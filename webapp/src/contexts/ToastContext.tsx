@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AlertCircle, CheckCircle2, LoaderCircle, X } from 'lucide-react'
+import { useLocation, useNavigate } from 'react-router-dom'
 
 type ToastKind = 'error' | 'progress' | 'success'
 
@@ -15,7 +16,7 @@ interface ToastItem {
 interface ToastContextValue {
   showError: (message: string) => void
   showSuccess: (message: string) => void
-  showProgress: (message: string) => number
+  showProgress: (message: string, returnTo?: string) => number
   showAction: (message: string, actionLabel: string, onAction: () => void) => void
   updateProgress: (id: number, message: string, details?: string) => void
   dismiss: (id: number) => void
@@ -24,6 +25,9 @@ interface ToastContextValue {
 const ToastContext = createContext<ToastContextValue | null>(null)
 
 export function ToastProvider({ children }: { children: ReactNode }) {
+  const location = useLocation()
+  const navigate = useNavigate()
+  const currentLocation = useRef(location)
   const [toasts, setToasts] = useState<ToastItem[]>([])
   const nextId = useRef(0)
   const timers = useRef(new Map<number, number>())
@@ -41,6 +45,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     return id
   }, [])
 
+  useEffect(() => {
+    currentLocation.current = location
+  }, [location])
+
   const transient = useCallback((kind: 'error' | 'success', message: string) => {
     const id = add(kind, message)
     timers.current.set(id, window.setTimeout(() => dismiss(id), 8000))
@@ -50,9 +58,18 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     timers.current.forEach((timer) => window.clearTimeout(timer))
   }, [])
 
-  const showError = useCallback((message: string) => transient('error', message), [transient])
+  const showError = useCallback((message: string) => add('error', message), [add])
   const showSuccess = useCallback((message: string) => transient('success', message), [transient])
-  const showProgress = useCallback((message: string) => add('progress', message), [add])
+  const showProgress = useCallback((message: string, returnTo?: string) => {
+    const origin = currentLocation.current
+    const id = add('progress', message)
+    setToasts((items) => items.map((item) => item.id === id ? {
+      ...item,
+      actionLabel: 'Volver a la solicitud',
+      onAction: () => navigate(returnTo ?? `${origin.pathname}${origin.search}${origin.hash}`),
+    } : item))
+    return id
+  }, [add, navigate])
   const showAction = useCallback((message: string, actionLabel: string, onAction: () => void) => {
     const id = add('success', message)
     setToasts((items) => items.map((item) => item.id === id ? { ...item, actionLabel, onAction } : item))
