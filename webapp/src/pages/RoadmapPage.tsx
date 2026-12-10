@@ -439,19 +439,103 @@ export function RoadmapPage() {
       </section>
 
       <section className="roadmap-history roadmap-goals">
-        <div className="roadmap-section-title"><h2>Objetivos de aprendizaje</h2></div>
-        <form onSubmit={(event) => { void addGoal(event) }}>
-          <label>Objetivo<input value={goalTitle} maxLength={255} required onChange={(event) => setGoalTitle(event.target.value)} /></label>
-          <label>Fecha objetivo<input type="date" value={goalDate} onChange={(event) => setGoalDate(event.target.value)} /></label>
-          <fieldset><legend>Conceptos relacionados</legend>{nodes.map((node) => <label key={node.key}><input type="checkbox" checked={goalConceptIds.includes(node.key)} onChange={(event) => setGoalConceptIds((current) => event.target.checked ? [...current, node.key] : current.filter((id) => id !== node.key))} />{node.title}</label>)}</fieldset>
-          <button className="primary-button" type="submit" disabled={goalBusy || !nodes.length}>{goalBusy ? 'Guardando…' : 'Crear objetivo'}</button>
-        </form>
-        {learningGoals.length ? <ol>{learningGoals.map((goal) => <li key={goal.id}>
-          <div><strong>{goal.title}</strong><small>{goal.status} · {goal.concept_ids.map((id) => nodes.find((node) => node.key === id)?.title ?? id).join(', ')}{goal.target_date ? ` · Fecha: ${goal.target_date}` : ''}</small></div>
-          {goal.status === 'active' && <><button type="button" disabled={goalBusy} onClick={() => void changeGoal(goal, 'completed')}>Completar</button><button type="button" disabled={goalBusy} onClick={() => void changeGoal(goal, 'archived')}>Archivar</button></>}
-        </li>)}</ol> : <p className="roadmap-muted">Todavía no hay objetivos.</p>}
-      </section>
+        <div className="roadmap-section-title">
+          <h2>Objetivos de aprendizaje</h2>
+        </div>
 
+        <form onSubmit={(event) => { void addGoal(event) }}>
+          <label>
+            Objetivo
+            <input
+              value={goalTitle}
+              maxLength={255}
+              required
+              onChange={(event) => setGoalTitle(event.target.value)}
+            />
+          </label>
+
+          <label>
+            Fecha objetivo
+            <input
+              type="date"
+              value={goalDate}
+              onChange={(event) => setGoalDate(event.target.value)}
+            />
+          </label>
+
+          <fieldset>
+            <legend>Conceptos relacionados</legend>
+
+            {nodes.map((node) => (
+              <label key={node.key}>
+                <input
+                  type="checkbox"
+                  checked={goalConceptIds.includes(node.key)}
+                  onChange={(event) =>
+                    setGoalConceptIds((current) =>
+                      event.target.checked
+                        ? [...current, node.key]
+                        : current.filter((id) => id !== node.key)
+                    )
+                  }
+                />
+                {node.title}
+              </label>
+            ))}
+          </fieldset>
+
+          <button
+            className="primary-button"
+            type="submit"
+            disabled={goalBusy || !nodes.length}
+          >
+            {goalBusy ? 'Guardando…' : 'Crear objetivo'}
+          </button>
+        </form>
+
+        {learningGoals.length ? (
+          <ol>
+            {learningGoals.map((goal) => (
+              <li key={goal.id}>
+                <div>
+                  <strong>{goal.title}</strong>
+                  <small>
+                    {goal.status} ·{' '}
+                    {goal.concept_ids
+                      .map((id) =>
+                        nodes.find((node) => node.key === id)?.title ?? id
+                      )
+                      .join(', ')}
+                    {goal.target_date ? ` · Fecha: ${goal.target_date}` : ''}
+                  </small>
+                </div>
+
+                {goal.status === 'active' && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={goalBusy}
+                      onClick={() => void changeGoal(goal, 'completed')}
+                    >
+                      Completar
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={goalBusy}
+                      onClick={() => void changeGoal(goal, 'archived')}
+                    >
+                      Archivar
+                    </button>
+                  </>
+                )}
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <p className="roadmap-muted">Todavía no hay objetivos.</p>
+        )}
+      </section>
       {/* Historial de clases */}
       <section className="roadmap-history">
         <div className="roadmap-section-title">

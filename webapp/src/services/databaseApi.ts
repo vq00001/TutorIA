@@ -75,11 +75,27 @@ export interface LearningGoal {
   created_at: string
 }
 
+type LearningGoalResponse = Omit<LearningGoal, 'target_date' | 'concept_ids' | 'created_at'> & {
+  targetDate?: string | null
+  target_date?: string | null
+  conceptIds?: string[]
+  concept_ids?: string[]
+  createdAt?: string
+  created_at?: string
+}
+
 export async function listLearningGoals(courseId: string): Promise<LearningGoal[]> {
-  const response = await request<JsonApiResponse<LearningGoal[]>>(
+  const response = await request<JsonApiResponse<LearningGoalResponse[]>>(
     `/courses/${encodeURIComponent(courseId)}/learning-goals`, 'No se pudieron cargar los objetivos.',
   )
-  return response.data
+  return response.data.map((goal) => ({
+    id: goal.id,
+    title: goal.title,
+    status: goal.status,
+    target_date: goal.targetDate ?? goal.target_date ?? null,
+    concept_ids: goal.conceptIds ?? goal.concept_ids ?? [],
+    created_at: goal.createdAt ?? goal.created_at ?? '',
+  }))
 }
 
 export async function createLearningGoal(courseId: string, input: { title: string; conceptIds: string[]; targetDate: string | null }): Promise<string> {
