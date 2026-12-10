@@ -52,6 +52,14 @@ export function ExamPage() {
     [exams, tab],
   )
 
+  // Los hooks deben ejecutarse antes de cualquier retorno condicional.
+  const graph = graphsByCourse[courseId]
+  const topics = useMemo(() => (graph?.nodes ?? []).map((item) => {
+    const [key, attributes] = Array.isArray(item) ? item : [item.key, item.attributes]
+    const attrs = attributes ?? {}
+    return String(attrs.label ?? attrs.name ?? attrs.title ?? key)
+  }), [graph])
+
   // Estados de carga y errores.
   if (status === 'loading') {
     return <div className="page-loading">Cargando exámenes…</div>
@@ -72,13 +80,6 @@ export function ExamPage() {
       </div>
     )
   }
-
-  const graph = graphsByCourse[course.id]
-  const topics = useMemo(() => (graph?.nodes ?? []).map((item) => {
-    const [key, attributes] = Array.isArray(item) ? item : [item.key, item.attributes]
-    const attrs = attributes ?? {}
-    return String(attrs.label ?? attrs.name ?? attrs.title ?? key)
-  }), [graph])
 
   // Agrega un examen personal a la lista.
   const handleGenerate = (examId: string, _attemptId: string) => {
