@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import update
 
 from backend.api import app as http_api
+from backend.core.ai_trace import record_model_call
 from backend.api.routes import dependencies
 from backend.db.jobs import claim_job
 from backend.db.quotas import quota_limits
@@ -59,20 +60,29 @@ def test_lesson_route_from_request_to_private_material(
     assert client.get(job_url, headers=other).status_code == 404
 
     markdown = "## Explicación\nLa derivada mide una tasa de cambio."
-    monkeypatch.setattr(lesson_worker, "chat_completion", lambda *args, **kwargs: markdown)
+    def respond(*args, **kwargs):
+        record_model_call("chat-principal", "qwen3:1.7b")
+        return markdown
+
+    monkeypatch.setattr(lesson_worker, "chat_completion", respond)
     postgres.exec_driver_sql("SET LOCAL ROLE tutoria_worker")
     job = claim_job(postgres, "lesson-api-test", kinds=["generate_lesson"])
     assert str(job.id) == accepted["jobId"]
     material_id = lesson_worker.process_lesson_job(WorkerTransactions(postgres), job, config, space)
 
     _as_user(postgres, student)
-    assert client.get(job_url, headers=own).json()["data"]["state"] == "succeeded"
+    job_data = client.get(job_url, headers=own).json()["data"]
+    assert job_data["state"] == "succeeded"
+    trace = [{"requestedModel": "chat-principal", "effectiveModel": "qwen3:1.7b",
+              "fallbackUsed": False, "fallbackReason": None}]
+    assert job_data["modelTrace"] == trace
     ready = client.post(path, json=payload, headers=own)
     assert ready.status_code == 200
     material = ready.json()["data"]
     assert material["id"] == str(material_id)
     assert material["generationId"] == accepted["generationId"]
     assert material["type"] == "explanation"
+    assert material["modelTrace"] == trace
     assert material["content"] == {"content_markdown": markdown, "source_mode": "general_knowledge"}
     material_url = f"{base}/materials/{material_id}"
     assert client.get(material_url, headers=own).json() == ready.json()

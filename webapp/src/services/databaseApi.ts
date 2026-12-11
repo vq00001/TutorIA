@@ -12,6 +12,7 @@ import type {
   JsonApiResponse,
   MaterialDto,
   MessageDto,
+  ModelTrace,
   NewCourse,
   StudentProfile,
 } from '../types'
@@ -26,6 +27,7 @@ export const CHAT_HISTORY_LIMIT = 8
 export interface GraphProposal {
   schemaVersion: number
   model: string
+  modelTrace?: ModelTrace[]
   inputs: { sourceId: string; title: string; fragmentCount: number }[]
   parameters: { targetConcepts: number | null; includePrerequisites: boolean }
   stages: { extraction: string; consolidation: string; prerequisites: string }
@@ -41,6 +43,176 @@ export interface StudySession {
   lastHeartbeatAt: string
   endedAt: string | null
   activeSeconds: number
+}
+
+export interface GeneratedMaterialSummary {
+  id: string
+  courseId: string
+  generationId: string
+  title: string
+  type: 'summary' | 'flashcards' | 'explanation'
+  status: 'active' | 'invalidated' | 'redacted'
+  schemaVersion: number
+  createdAt: string
+}
+
+export interface GeneratedMaterial extends GeneratedMaterialSummary {
+  content: Record<string, unknown>
+}
+
+export interface ConceptProgress {
+  concept_id: string
+  label: string
+  evidence_count: number
+  score: number
+  level: string
+}
+
+export interface LearningGoal {
+  id: string
+  title: string
+  status: string
+  target_date: string | null
+  concept_ids: string[]
+  created_at: string
+}
+
+type LearningGoalResponse = Omit<LearningGoal, 'target_date' | 'concept_ids' | 'created_at'> & {
+  targetDate?: string | null
+  target_date?: string | null
+  conceptIds?: string[]
+  concept_ids?: string[]
+  createdAt?: string
+  created_at?: string
+}
+
+export async function listLearningGoals(courseId: string): Promise<LearningGoal[]> {
+  const response = await request<JsonApiResponse<LearningGoalResponse[]>>(
+    `/courses/${encodeURIComponent(courseId)}/learning-goals`, 'No se pudieron cargar los objetivos.',
+  )
+  return response.data.map((goal) => ({
+    id: goal.id,
+    title: goal.title,
+    status: goal.status,
+    target_date: goal.targetDate ?? goal.target_date ?? null,
+    concept_ids: goal.conceptIds ?? goal.concept_ids ?? [],
+    created_at: goal.createdAt ?? goal.created_at ?? '',
+  }))
+}
+
+export async function createLearningGoal(courseId: string, input: { title: string; conceptIds: string[]; targetDate: string | null }): Promise<string> {
+  const response = await request<JsonApiResponse<{ id: string }>>(
+    `/courses/${encodeURIComponent(courseId)}/learning-goals`, 'No se pudo crear el objetivo.',
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) },
+  )
+  return response.data.id
+}
+
+export async function updateLearningGoalStatus(courseId: string, goalId: string, status: 'completed' | 'archived'): Promise<void> {
+  await request<JsonApiResponse<{ id: string }>>(
+    `/courses/${encodeURIComponent(courseId)}/learning-goals/${encodeURIComponent(goalId)}`,
+    'No se pudo actualizar el objetivo.',
+    { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status }) },
+  )
+}
+
+export interface LearningGapInput {
+  results: { conceptId: string; correct: number; total: number }[]
+  threshold?: number
+}
+
+export interface LearningGapResult {
+  userId: string
+  courseId: string
+  weak: { conceptId: string; correct: number; total: number }[]
+  newNodes: { ref: string; label: string; description: string; status: 'hypothesis' }[]
+  recommendations: { targetConceptId: string; existingConceptId: string | null; newNodeRef: string | null; kind: 'new' | 'existing'; reason: string; status: 'hypothesis' }[]
+  discarded: number
+}
+
+export interface AcceptedLearningGapsInput {
+  newNodes: { ref: string; label: string; description: string }[]
+  recommendations: { targetConceptId: string; existingConceptId: string | null; newNodeRef: string | null; reason: string }[]
+}
+
+export interface PersonalizedLearningGraph {
+  nodes: { key: string; attributes: { id: string; label: string; description: string }; origin: 'course' | 'personal' }[]
+  edges: { key: string; source: string; target: string }[]
+  recommendations: { id: string; source: string; target: string; kind: 'existing' | 'new'; reason: string }[]
+  studyOrder: { nodeId: string; origin: 'course' | 'personal' }[] | null
+  studyOrderError: 'PREREQUISITE_CYCLE' | null
+}
+
+export async function previewLearningGaps(courseId: string, input: LearningGapInput): Promise<LearningGapResult> {
+  const response = await request<JsonApiResponse<LearningGapResult>>(
+    `/courses/${encodeURIComponent(courseId)}/knowledge-graph/learning-gaps/preview`,
+    'No se pudieron detectar brechas de aprendizaje.',
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) },
+  )
+  return response.data
+}
+
+export async function acceptLearningGaps(courseId: string, input: AcceptedLearningGapsInput): Promise<{ personalNodeIdsByRef: Record<string, string>; recommendationIds: string[] }> {
+  const response = await request<JsonApiResponse<{ personalNodeIdsByRef: Record<string, string>; recommendationIds: string[] }>>(
+    `/courses/${encodeURIComponent(courseId)}/knowledge-graph/learning-gaps/accept`,
+    'No se pudieron guardar las brechas aceptadas.',
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) },
+  )
+  return response.data
+}
+
+export async function getAcceptedLearningGaps(courseId: string): Promise<{ nodes: { id: string; label: string; description: string }[]; recommendations: { id: string; targetConceptId: string; existingConceptId: string | null; personalNodeId: string | null; reason: string }[] }> {
+  const response = await request<JsonApiResponse<{ nodes: { id: string; label: string; description: string }[]; recommendations: { id: string; targetConceptId: string; existingConceptId: string | null; personalNodeId: string | null; reason: string }[] }>>(
+    `/courses/${encodeURIComponent(courseId)}/knowledge-graph/learning-gaps/accepted`, 'No se pudieron cargar las brechas aceptadas.',
+  )
+  return response.data
+}
+
+export async function getPersonalizedGraph(courseId: string): Promise<PersonalizedLearningGraph> {
+  const response = await request<JsonApiResponse<PersonalizedLearningGraph>>(
+    `/courses/${encodeURIComponent(courseId)}/knowledge-graph/personalized`, 'No se pudo cargar el plan personalizado.',
+  )
+  return response.data
+}
+
+export async function getCourseProgress(courseId: string): Promise<ConceptProgress[]> {
+  const response = await request<JsonApiResponse<ConceptProgress[]>>(
+    `/courses/${encodeURIComponent(courseId)}/progress`,
+    'No se pudo obtener el progreso del curso.',
+  )
+  return response.data
+}
+
+interface GeneratedMaterialPage {
+  data: GeneratedMaterialSummary[]
+  nextCursor: { beforeCreatedAt: string; beforeId: string } | null
+}
+
+export async function listGeneratedMaterials(courseId: string): Promise<GeneratedMaterialSummary[]> {
+  const materials: GeneratedMaterialSummary[] = []
+  let cursor: GeneratedMaterialPage['nextCursor'] = null
+  do {
+    const query = new URLSearchParams({ limit: '50' })
+    if (cursor) {
+      query.set('beforeCreatedAt', cursor.beforeCreatedAt)
+      query.set('beforeId', cursor.beforeId)
+    }
+    const page = await request<GeneratedMaterialPage>(
+      `/courses/${encodeURIComponent(courseId)}/materials?${query}`,
+      'No se pudieron obtener los materiales generados.',
+    )
+    materials.push(...page.data)
+    cursor = page.nextCursor
+  } while (cursor)
+  return materials
+}
+
+export async function getGeneratedMaterial(courseId: string, materialId: string): Promise<GeneratedMaterial> {
+  const response = await request<JsonApiResponse<GeneratedMaterial>>(
+    `/courses/${encodeURIComponent(courseId)}/materials/${encodeURIComponent(materialId)}`,
+    'No se pudo obtener el material generado.',
+  )
+  return response.data
 }
 
 export async function listStudySessions(courseId: string): Promise<StudySession[]> {
@@ -59,6 +231,14 @@ export async function startStudySession(courseId: string): Promise<StudySession>
   return response.data
 }
 
+export async function getStudySession(courseId: string, sessionId: string): Promise<StudySession> {
+  const response = await request<JsonApiResponse<StudySession>>(
+    `/courses/${encodeURIComponent(courseId)}/study-sessions/${encodeURIComponent(sessionId)}`,
+    'No se pudo consultar la sesión de estudio.',
+  )
+  return response.data
+}
+
 export async function updateStudySession(courseId: string, sessionId: string, action: 'heartbeat' | 'finish'): Promise<StudySession> {
   const response = await request<JsonApiResponse<StudySession>>(
     `/courses/${encodeURIComponent(courseId)}/study-sessions/${encodeURIComponent(sessionId)}/${action}`,
@@ -67,13 +247,13 @@ export async function updateStudySession(courseId: string, sessionId: string, ac
   return response.data
 }
 
-export async function previewCourseGraph(courseId: string, text: string, title: string, targetConcepts: number | null): Promise<GraphProposal> {
+export async function previewCourseGraph(courseId: string, documentIds: string[], sources: { sourceId: string; title: string; text: string }[], targetConcepts: number | null): Promise<GraphProposal> {
   const response = await request<JsonApiResponse<GraphProposal>>(
     `/courses/${encodeURIComponent(courseId)}/knowledge-graph/preview`,
     'No se pudo generar la propuesta del grafo.',
     {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
-        sources: [{ sourceId: 'uploaded-text', title, text }],
+        documentIds, sources,
         targetConcepts, includePrerequisites: true,
       })
     },
@@ -160,6 +340,7 @@ interface ApiMessage {
   createdAt: string
   inReplyTo?: string | null
   sourceDocuments: import('../types').SourceDocumentDto[] | null
+  modelTrace?: ModelTrace[]
 }
 
 interface ConversationPage {
@@ -228,6 +409,7 @@ function asChatMessage(message: ApiMessage, conversationId?: string): ChatMessag
     createdAt: message.createdAt,
     parts: [{ type: 'markdown', content: message.content }],
     sourceDocuments: message.sourceDocuments ?? [],
+    modelTrace: message.modelTrace ?? [],
   }
 }
 

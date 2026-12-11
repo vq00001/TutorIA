@@ -72,7 +72,10 @@ function mountGraph(data, context, props = {}) {
     react: {
       // El contenedor del canvas es la única referencia creada con null.
       useRef: (initial) => ({ current: initial === null ? container : initial }),
-      useState: () => [error, (value) => { error = value }],
+      // El error es el único estado con '' inicial; los demás (paleta) usan su valor inicial.
+      useState: (initial) => initial === ''
+        ? [error, (value) => { error = value }]
+        : [typeof initial === 'function' ? initial() : initial, () => {}],
       useMemo: (factory) => factory(),
       useEffect: (effect, deps) => effects.push({ effect, deps }),
     },
@@ -81,6 +84,7 @@ function mountGraph(data, context, props = {}) {
     sigma: SigmaRecorder,
     'sigma/rendering': sigmaRendering,
     'sigma/settings': sigmaSettings,
+    '../../contexts/ThemeContext': { useTheme: () => ({ theme: 'light' }) },
   }
   const modules = new Map()
   function loadModule(filename) {
@@ -115,11 +119,14 @@ function mountGraph(data, context, props = {}) {
 
   const { KnowledgeGraph } = loadModule(componentPath)
   KnowledgeGraph({ data, ...props })
-  assert.equal(effects.length, 2)
-  // El primer efecto crea Sigma y solo depende de los datos del grafo.
-  assert.equal(effects[0].deps.length, 1)
-  assert.equal(effects[0].deps[0], data)
-  cleanup = effects[0].effect()
+  // Efectos: paleta del tema (variante chat), creación de Sigma y estilo/selección.
+  assert.equal(effects.length, 3)
+  const creation = effects.find((item) => item.deps.includes(data))
+  // Sigma solo se recrea con nuevos datos o, en la variante chat, con un cambio de tema.
+  assert.equal(creation.deps.length, 2)
+  assert.equal(creation.deps[0], data)
+  assert.equal(creation.deps[1], null)
+  cleanup = creation.effect()
   function unmount() {
     const dispose = cleanup
     cleanup = undefined
@@ -130,7 +137,7 @@ function mountGraph(data, context, props = {}) {
   assert.equal(renderers.length, 1)
   const renderer = renderers[0]
   assert.equal(renderer.container, container)
-  return { graph: renderer.graph, settings: renderer.settings, renderer, unmount, styleEffect: effects[1] }
+  return { graph: renderer.graph, settings: renderer.settings, renderer, unmount, styleEffect: effects[2] }
 }
 
 function assertArrowPrograms(graph, settings) {

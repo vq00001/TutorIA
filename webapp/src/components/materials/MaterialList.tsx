@@ -1,4 +1,4 @@
-import { Trash2 } from 'lucide-react'
+import { LoaderCircle, Trash2 } from 'lucide-react'
 import type { MaterialFile } from '../../types'
 import { chooseIcon } from '../../styles/icons'
 
@@ -53,7 +53,10 @@ export function MaterialList({ materials, onRemove, canRemove, getUploaderLabel,
               </small>
               {getUploaderLabel && <small>Subido por {getUploaderLabel(material)}</small>}
             </div>
-            <span className={`material-ready material-${status}`}>{STATUS_LABELS[status]}</span>
+            <span className={`material-ready material-${status}`}>
+              {(status === 'queued' || status === 'processing') && <LoaderCircle className="material-processing-spinner" size={14} aria-hidden="true" />}
+              {STATUS_LABELS[status]}
+            </span>
             {(!canRemove || canRemove(material)) && (
               <button
                 type="button"

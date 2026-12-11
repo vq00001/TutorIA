@@ -2,11 +2,13 @@
 
 from collections.abc import Callable, Sequence
 from typing import Literal
+from dataclasses import dataclass
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pydantic.alias_generators import to_camel
 
 from backend.core.config import Config
+from backend.core.ai_trace import ModelTrace
 from backend.rag.chunking import chunk_text, count_tokens
 
 from .concepts import extract_candidates
@@ -29,6 +31,21 @@ class TextSource(PreviewModel):
         if not value.strip():
             raise ValueError("El campo no puede estar vacío")
         return value
+
+
+@dataclass(frozen=True)
+class ProcessedFragment:
+    index: int
+    path: list[str]
+    text: str
+    token_estimate: int
+
+
+@dataclass(frozen=True)
+class ProcessedSource:
+    source_id: str
+    title: str
+    fragments: list[ProcessedFragment]
 
 
 class PreviewInput(PreviewModel):
@@ -77,6 +94,7 @@ class PreviewStages(PreviewModel):
 class GraphPreview(PreviewModel):
     schema_version: int = 1
     model: str
+    model_trace: list[ModelTrace] = Field(default_factory=list)
     inputs: list[PreviewInput]
     parameters: PreviewParameters
     stages: PreviewStages
@@ -86,7 +104,7 @@ class GraphPreview(PreviewModel):
 
 
 def generate_graph_preview(
-    sources: Sequence[TextSource],
+    sources: Sequence[TextSource | ProcessedSource],
     config: Config,
     *,
     target_concepts: int | None = None,
@@ -98,8 +116,8 @@ def generate_graph_preview(
         raise ValueError("EMPTY_GRAPH_SOURCES")
     if target_concepts is not None and target_concepts < 1:
         raise ValueError("INVALID_TARGET_CONCEPT_COUNT")
-    if any(not isinstance(source, TextSource) for source in sources):
-        raise TypeError("sources must contain TextSource objects")
+    if any(not isinstance(source, (TextSource, ProcessedSource)) for source in sources):
+        raise TypeError("sources must contain text or processed sources")
     if len({source.source_id for source in sources}) != len(sources):
         raise ValueError("DUPLICATE_GRAPH_SOURCE_ID")
 
@@ -107,7 +125,17 @@ def generate_graph_preview(
     source_details = {}
     input_details = []
     for source in sources:
-        parents, _ = chunk_text(source.text, source.title, config)
+        if isinstance(source, ProcessedSource):
+            parents = source.fragments
+        else:
+            raw_parents, _ = chunk_text(source.text, source.title, config)
+            parents = [
+                ProcessedFragment(
+                    parent.index, list(parent.path), parent.text,
+                    max(1, count_tokens(parent.text, config.token_estimate_ratio)),
+                )
+                for parent in raw_parents
+            ]
         if not parents:
             raise ValueError("EMPTY_GRAPH_SOURCE_FRAGMENTS")
         input_details.append(
@@ -132,9 +160,7 @@ def generate_graph_preview(
                         "section": " > ".join(parent.path),
                         "index": parent.index,
                     },
-                    "token_estimate": max(
-                        1, count_tokens(parent.text, config.token_estimate_ratio)
-                    ),
+                    "token_estimate": parent.token_estimate,
                 }
             )
 

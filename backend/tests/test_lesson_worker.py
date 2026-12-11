@@ -22,6 +22,7 @@ class LessonWorkerTest(TestCase):
             patch.object(
                 lesson_worker, "load_lesson_job_context", return_value=(LessonContext(node, ()), "chat")
             ),
+            patch.object(lesson_worker, "resolve_user_config", return_value=config),
             patch.object(lesson_worker, "embed", return_value=[[1.0, 0.0]]),
             patch.object(lesson_worker, "search_course_chunks", return_value=[]),
             patch.object(lesson_worker, "chat_completion", side_effect=Timeout),

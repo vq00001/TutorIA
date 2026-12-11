@@ -21,6 +21,11 @@
 
 /* Tablets and smaller desktop screens */
 
+@media (min-width: 761px) {
+  .sidebar.sidebar-desktop-hidden { transform: translateX(-105%); }
+  .main-area.main-area-sidebar-hidden { margin-left: 0; }
+}
+
 @media (max-width: 1050px) {
   .home-columns {
     grid-template-columns: 1fr;
@@ -38,6 +43,18 @@
     padding-right: 22px;
     padding-left: 22px;
   }
+}
+
+@media (max-width: 1250px) {
+  .course-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@media (max-width: 760px) {
+  .course-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 480px) {
+  .course-cards { grid-template-columns: 1fr; }
 }
 
 
@@ -81,6 +98,10 @@
     height: 56px;
     padding: 0 14px;
   }
+
+  .chat-course-title-guided { flex-wrap: wrap; gap: 10px; padding: 12px; }
+  .chat-course-title-guided .guided-lesson-heading { flex: 1 1 calc(100% - 60px); }
+  .chat-course-title-guided .guided-lesson-action { margin-left: 48px; }
 
   /* Main content */
 
@@ -326,6 +347,7 @@
 .roadmap-lesson-list button > span:nth-child(2) { display:grid; min-width:0; gap:3px; flex:1; }
 .roadmap-lesson-list button strong { overflow:hidden; color:var(--text-strong); font-size:12px; text-overflow:ellipsis; white-space:nowrap; }
 .roadmap-lesson-list button small { overflow:hidden; color:var(--text-muted); font-size:11px; text-overflow:ellipsis; white-space:nowrap; }
+.roadmap-lesson-complete-mark { display:grid; flex:none; place-items:center; width:24px; height:24px; border-radius:50%; background:color-mix(in srgb,var(--green) 13%,var(--surface)); color:var(--green); }
 .roadmap-lesson-number,.roadmap-history-icon { display:grid; width:29px; height:29px; flex:none; place-items:center; border-radius:9px; background:color-mix(in srgb,var(--mauve) 13%,var(--surface)); color:var(--mauve); font-size:12px; font-weight:700; }
 .roadmap-progress-grid { display:grid; grid-template-columns:1.3fr 1fr; gap:14px; }
 .roadmap-continue-card h2 { margin:8px 0 5px; color:var(--text-strong); font:700 19px Manrope,sans-serif; }
@@ -344,6 +366,15 @@
 .roadmap-history li strong { color:var(--text-strong); font-size:12px; }
 .roadmap-history li small,.roadmap-muted { color:var(--text-muted); font-size:11px; }
 .roadmap-history li > a,.roadmap-complete-label { color:var(--mauve); font-size:11px; font-weight:700; }
+.roadmap-goals form { display:grid; gap:10px; margin:12px 0 18px; }
+.roadmap-goals form > label { display:grid; gap:5px; color:var(--text-muted); font-size:12px; }
+.roadmap-goals input:not([type=checkbox]) { padding:9px 10px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text-strong); }
+.roadmap-goals fieldset { display:flex; flex-wrap:wrap; gap:8px 14px; border:1px solid var(--border); border-radius:9px; color:var(--text-muted); font-size:11px; }
+.roadmap-goals fieldset label { display:flex; align-items:center; gap:5px; }
+.roadmap-goals ol { display:grid; gap:8px; margin:0; padding:0; list-style:none; }
+.roadmap-goals li { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:10px 0; border-top:1px solid var(--border); }
+.roadmap-goals li div { display:grid; flex:1; gap:4px; }
+.roadmap-goals li small { color:var(--text-muted); font-size:11px; }
 .roadmap-error { color:var(--error,#a33); font-size:12px; }
 .lesson-session-banner { display:flex; align-items:center; justify-content:space-between; gap:16px; margin:0 0 14px; padding:13px 16px; border:1px solid var(--border); border-radius:12px; background:var(--surface); }
 .lesson-session-banner p { margin:4px 0 0; color:var(--text-muted); font-size:12px; }

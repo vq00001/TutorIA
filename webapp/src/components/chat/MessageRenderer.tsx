@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { BookOpen, Check, Copy } from 'lucide-react'
 import type { ChatMessage } from '../../types'
 import { MarkdownContent } from './MarkdownContent'
+import { ModelFallbackNotice } from '../ui/ModelFallbackNotice'
 
 const ChartCard = lazy(() =>
   import('./ChartCard').then((module) => ({
@@ -53,6 +54,8 @@ export function MessageRenderer({
           </Suspense>
         ),
       )}
+
+      {message.role === 'assistant' && <ModelFallbackNotice trace={message.modelTrace} />}
 
       {message.sourceDocuments && message.sourceDocuments.length > 0 && (
         <div className="message-sources">

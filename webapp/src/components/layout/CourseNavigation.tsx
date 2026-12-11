@@ -2,21 +2,24 @@ import { useCallback, useEffect, useState } from 'react'
 import { MoreHorizontal, Plus } from 'lucide-react'
 import { NavLink, useLocation } from 'react-router-dom'
 import type { Course } from '../../types'
+import { useAppData } from '../../contexts/AppDataContext'
 import { CourseActionsMenu, type CourseAction } from './CourseActionsMenu'
+import { getStudyConversationIds } from '../../services/studyConversations'
 
 interface CourseNavItemProps {
   course: Course
+  to: string
   menuOpen: boolean
   onNavigate: () => void
   onToggleMenu: (anchor: HTMLButtonElement) => void
 }
 
-function CourseNavItem({ course, menuOpen, onNavigate, onToggleMenu }: CourseNavItemProps) {
+function CourseNavItem({ course, to, menuOpen, onNavigate, onToggleMenu }: CourseNavItemProps) {
   const className = menuOpen ? 'course-nav-item course-menu-open' : 'course-nav-item'
 
   return (
     <div className={className}>
-      <NavLink to={`/cursos/${course.id}`} onClick={onNavigate}>
+      <NavLink to={to} onClick={onNavigate}>
         <i className={`course-dot ${course.color}-dot`} />
         <span className="course-nav-name" title={course.name}>{course.name}</span>
       </NavLink>
@@ -47,6 +50,7 @@ interface MenuSelection {
 export function CourseNavigation({ courses, onNavigate, onAction }: CourseNavigationProps) {
   const [selection, setSelection] = useState<MenuSelection | null>(null)
   const location = useLocation()
+  const { conversationsByCourse } = useAppData()
   const closeMenu = useCallback(() => setSelection(null), [])
 
   useEffect(() => {
@@ -68,6 +72,29 @@ export function CourseNavigation({ courses, onNavigate, onAction }: CourseNaviga
     onNavigate()
   }
 
+  function destinationFor(courseId: string) {
+    const route = location.pathname.match(/^\/cursos\/([^/]+)(?:\/(.*))?$/)
+    const currentCourseExists = courses.some((course) => course.id === route?.[1])
+    const activeSection = currentCourseExists ? (route?.[2] ?? '').replace(/\/$/, '') : ''
+    const base = `/cursos/${courseId}`
+
+    if (!activeSection) return base
+    if (activeSection === 'roadmap' || activeSection === 'grafo' || new URLSearchParams(location.search).has('lesson')) {
+      return `${base}/roadmap`
+    }
+    if (activeSection === 'chat') {
+      const studyConversationIds = getStudyConversationIds(courseId)
+      const latestChat = (conversationsByCourse[courseId] ?? [])
+        .filter((conversation) => !studyConversationIds.has(conversation.id))
+        .sort((first, second) => Date.parse(second.updatedAt) - Date.parse(first.updatedAt))[0]
+      return latestChat
+        ? `${base}/chat?conversation=${encodeURIComponent(latestChat.id)}`
+        : `${base}/chat`
+    }
+    if (activeSection.startsWith('examen/')) return `${base}/examenes`
+    return `${base}/${activeSection}`
+  }
+
   function selectAction(courseId: string, action: CourseAction) {
     closeMenu()
     onAction(courseId, action)
@@ -87,6 +114,7 @@ export function CourseNavigation({ courses, onNavigate, onAction }: CourseNaviga
           <CourseNavItem
             key={course.id}
             course={course}
+            to={destinationFor(course.id)}
             menuOpen={selection?.courseId === course.id}
             onNavigate={navigate}
             onToggleMenu={(anchor) => toggleMenu(course.id, anchor)}

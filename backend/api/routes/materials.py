@@ -6,7 +6,10 @@ from uuid import UUID
 
 from fastapi import APIRouter, Query
 from fastapi.responses import JSONResponse
-from pydantic import AwareDatetime, BaseModel
+from pydantic import AwareDatetime, BaseModel, Field
+
+from ...core.ai_trace import ModelTrace
+from .model_trace import read_model_trace
 
 from ...db.courses import get_member_course
 from ...db.generated_materials import get_generated_material, list_generated_materials
@@ -25,6 +28,7 @@ class MaterialSummary(BaseModel):
     status: Literal["active", "invalidated", "redacted"]
     schemaVersion: int
     createdAt: datetime
+    modelTrace: list[ModelTrace] = Field(default_factory=list)
 
 
 class Material(MaterialSummary):
@@ -45,7 +49,7 @@ class MaterialResponse(BaseModel):
     data: Material
 
 
-def _summary(course_id: UUID, row) -> MaterialSummary:
+def _summary(course_id: UUID, row, connection=None) -> MaterialSummary:
     return MaterialSummary(
         id=row.id,
         courseId=course_id,
@@ -55,12 +59,13 @@ def _summary(course_id: UUID, row) -> MaterialSummary:
         status=row.status,
         schemaVersion=row.schema_version,
         createdAt=row.created_at,
+        modelTrace=read_model_trace(connection, row.generation_id) if connection is not None else [],
     )
 
 
-def material_response(course_id: UUID, row) -> MaterialResponse:
+def material_response(course_id: UUID, row, connection=None) -> MaterialResponse:
     content = row.content if row.status == "active" else {}
-    return MaterialResponse(data=Material(**_summary(course_id, row).model_dump(), content=content))
+    return MaterialResponse(data=Material(**_summary(course_id, row, connection).model_dump(), content=content))
 
 
 @router.get("", response_model=MaterialListResponse, responses=_ERRORS)
@@ -88,7 +93,7 @@ def materials_index(
     if len(rows) > limit:
         last = page[-1]
         cursor = MaterialCursor(beforeCreatedAt=last.created_at, beforeId=last.id)
-    return MaterialListResponse(data=[_summary(courseId, row) for row in page], nextCursor=cursor)
+    return MaterialListResponse(data=[_summary(courseId, row, connection) for row in page], nextCursor=cursor)
 
 
 @router.get("/{materialId}", response_model=MaterialResponse, responses=_ERRORS)
@@ -100,4 +105,4 @@ def materials_detail(
     row = get_generated_material(connection, courseId, materialId)
     if row is None:
         return error_response(404, "MATERIAL_NOT_FOUND", "Material no encontrado.")
-    return material_response(courseId, row)
+    return material_response(courseId, row, connection)

@@ -5,6 +5,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 
 import { AttemptReviewView } from '../components/exams/AttemptReviewView'
 import { useAppData } from '../contexts/AppDataContext'
+import { useToast } from '../contexts/ToastContext'
 import {
   AUTO_SUBMIT_MARGIN_SECONDS,
   LOW_TIME_SECONDS,
@@ -264,7 +265,7 @@ function ExamRunner({
   const [activeQuestion, setActiveQuestion] = useState(0)
   const [submitting, setSubmitting] = useState(false)
   const [confirming, setConfirming] = useState(false)
-  const [submitError, setSubmitError] = useState('')
+  const toast = useToast()
   const [now, setNow] = useState(() => Date.now())
   const submitted = useRef(false)
 
@@ -289,7 +290,6 @@ function ExamRunner({
     submitted.current = true
     setSubmitting(true)
     setConfirming(false)
-    setSubmitError('')
     try {
       const result = await submitExam(courseId, exam.id, attempt.id, answers)
       clearDraft(localStorage, attempt.id)
@@ -301,10 +301,10 @@ function ExamRunner({
         return
       }
       submitted.current = false
-      setSubmitError(errorMessage(cause, 'No se pudo entregar el examen.'))
+      toast.showError(errorMessage(cause, 'No se pudo entregar el examen.'))
       setSubmitting(false)
     }
-  }, [answers, attempt, courseId, exam.id, onFinished])
+  }, [answers, attempt, courseId, exam.id, onFinished, toast])
 
   // Entrega automática antes del plazo para no perder las respuestas.
   useEffect(() => {
@@ -509,12 +509,6 @@ function ExamRunner({
                 </button>
               </div>
             </div>
-          )}
-
-          {submitError && (
-            <p className="exam-hint exam-error" role="alert">
-              {submitError}
-            </p>
           )}
 
           {/* Durante la confirmación solo quedan sus dos botones. */}

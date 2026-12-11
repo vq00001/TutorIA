@@ -23,6 +23,7 @@ generation_runs = sa.Table(
     sa.Column("provider", sa.Text, nullable=False),
     sa.Column("model_name", sa.Text, nullable=False),
     sa.Column("model_revision", sa.Text, nullable=False),
+    sa.Column("model_trace", JSONB, nullable=False, server_default=sa.text("'[]'::jsonb")),
     sa.Column("prompt_version", sa.Text, nullable=False),
     sa.Column("corpus_revision", sa.BigInteger, nullable=False),
     sa.Column("status", sa.Text, nullable=False, server_default="running"),
@@ -216,6 +217,8 @@ def install_generations(conn: Connection) -> None:
         END
         $$
     """)
+    conn.exec_driver_sql("ALTER TABLE app.generation_runs ADD COLUMN IF NOT EXISTS "
+                         "model_trace jsonb NOT NULL DEFAULT '[]'::jsonb")
     _install_generation_access(conn)
     _install_generation_writes(conn)
     _install_generation_cleanup(conn)

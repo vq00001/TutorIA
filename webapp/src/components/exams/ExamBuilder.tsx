@@ -4,6 +4,7 @@ import { LoaderCircle, Sparkles } from 'lucide-react'
 
 import { generatePersonalExam } from '../../services/examsApi'
 import type { ExamDifficulty, ExamKind, ExamQuestionType } from '../../types/exams'
+import { useToast } from '../../contexts/ToastContext'
 
 export interface ExamTopic {
   /** Identificador del concepto en el grafo del curso. */
@@ -46,7 +47,7 @@ export function ExamBuilder({
   const [durationMinutes, setDurationMinutes] = useState(30)
   const [formats, setFormats] = useState<ExamQuestionType[]>(['alternatives'])
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const toast = useToast()
   // Una misma configuración reutiliza la clave: reintentar no crea otra generación.
   const request = useRef<{ fingerprint: string; key: string } | null>(null)
   const controller = useRef<AbortController | null>(null)
@@ -89,7 +90,6 @@ export function ExamBuilder({
     const abort = new AbortController()
     controller.current = abort
     setBusy(true)
-    setError('')
     try {
       const exam = await generatePersonalExam(courseId, input, {
         idempotencyKey: request.current.key,
@@ -99,7 +99,7 @@ export function ExamBuilder({
       onGenerate(exam.examId)
     } catch (cause) {
       if (abort.signal.aborted) return
-      setError(cause instanceof Error ? cause.message : 'No se pudo generar el examen.')
+      toast.showError(cause instanceof Error ? cause.message : 'No se pudo generar el examen.')
     } finally {
       if (!abort.signal.aborted) setBusy(false)
     }
@@ -243,15 +243,10 @@ export function ExamBuilder({
             lista cuando esté listo.
           </small>
         )}
-        {error && (
-          <small className="exam-hint exam-error" role="alert">
-            {error}
-          </small>
-        )}
-        {!busy && !error && !conceptIds.length && topics.length > 0 && (
+        {!busy && !conceptIds.length && topics.length > 0 && (
           <small className="exam-hint">Elige al menos un concepto para continuar.</small>
         )}
-        {!busy && !error && !validCount && (
+        {!busy && !validCount && (
           <small className="exam-hint">Elige entre 1 y {MAX_QUESTIONS} preguntas.</small>
         )}
       </div>

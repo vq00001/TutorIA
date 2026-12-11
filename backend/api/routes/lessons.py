@@ -9,6 +9,7 @@ from pydantic import BaseModel
 from sqlalchemy.exc import DBAPIError
 
 from ...core.config import Config
+from ...integrations.user_ai import requested_model
 from ...core.lesson import NodeOrigin
 from ...db.courses import get_member_course
 from ...db.generated_materials import get_generated_material
@@ -62,7 +63,7 @@ def lessons_request(
                 origin=payload.origin,
                 deadline_at=datetime.now(timezone.utc) + timedelta(minutes=15),
                 provider="ai_gateway",
-                model_name=config.model_llm,
+                model_name=requested_model(connection),
                 model_revision=config.model_llm_revision,
                 prompt_version="v1",
             )
@@ -86,4 +87,4 @@ def lessons_request(
     row = get_generated_material(connection, courseId, result.material_id)
     if row is None or row.status != "active":
         return error_response(404, "MATERIAL_NOT_FOUND", "Material no encontrado.")
-    return material_response(courseId, row)
+    return material_response(courseId, row, connection)

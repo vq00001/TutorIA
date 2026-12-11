@@ -13,12 +13,14 @@ from sqlalchemy import URL, cast, create_engine, func, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.exc import SQLAlchemyError
 
+from ..core.ai_trace import capture_model_trace
 from ..core.config import Config
 from ..db.connection import set_user_context
 from ..db.jobs import claim_job, fail_job, recover_jobs, renew_job_lease
 from ..db.vector_search import generation_sources_for_hits, search_course_chunks
 from ..integrations.embeddings import embed
 from ..integrations.llm import chat_completion
+from ..integrations.user_ai import resolve_user_config
 from .exam_worker import exam_failure, process_exam_job
 from .lesson_worker import lesson_failure, process_lesson_job
 
@@ -96,6 +98,7 @@ def process_job(engine, job, config: Config, space_id: UUID) -> None:
 
     with engine.begin() as connection:
         set_user_context(connection, job.requested_by)
+        chat_config = resolve_user_config(connection, config, model=payload.get("model_name"))
         context = connection.scalar(
             select(
                 func.app.read_chat_context(
@@ -151,14 +154,15 @@ def process_job(engine, job, config: Config, space_id: UUID) -> None:
         f"Pregunta: {question}\n\n"
         f"Contexto documental:\n{context or '(No se encontraron chunks relevantes.)'}"
     )
-    answer = chat_completion(
-        config,
-        prompt,
-        temperature=0,
-        max_tokens=ANSWER_MAX_TOKENS,
-        timeout=180,
-        truncated_notice=TRUNCATED_NOTICE,
-    )
+    with capture_model_trace() as trace:
+        answer = chat_completion(
+            chat_config,
+            prompt,
+            temperature=0,
+            max_tokens=ANSWER_MAX_TOKENS,
+            timeout=180,
+            truncated_notice=TRUNCATED_NOTICE,
+        )
     body = json.dumps(
         {"messages": [{"role": "user", "content": prompt}]}, ensure_ascii=False
     ).encode()
@@ -183,6 +187,11 @@ def process_job(engine, job, config: Config, space_id: UUID) -> None:
                 )
             )
         )
+        if trace:
+            connection.execute(select(func.app.record_job_model_trace(
+                job.id, job.lease_token,
+                cast([item.model_dump() for item in trace], JSONB),
+            )))
         connection.scalar(
             select(
                 func.app.publish_chat_job(
@@ -264,7 +273,7 @@ def main() -> None:
                         continue
                 else:
                     error_code, retryable = "CHAT_GENERATION_FAILED", False
-                    print(f"Error al procesar {job.id}: {type(exc).__name__}: {exc}", flush=True)
+                    print(f"Error al procesar {job.id}: {type(exc).__name__}", flush=True)
                 with engine.begin() as connection:
                     fail_job(
                         connection,
