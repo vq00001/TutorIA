@@ -9,6 +9,7 @@ import pytest
 from requests import HTTPError, Timeout
 from sqlalchemy import select
 
+from backend.core.ai_trace import record_model_call
 from backend.core.config import Config
 from backend.core.exam import ExamConcept, InvalidExamResponse, spec_from_payload
 from backend.workers import exam_worker
@@ -260,3 +261,31 @@ def test_provider_errors_that_are_not_transient_stop_the_job():
     ):
         exam_worker._generate_questions(CONFIG, spec, [], 0)
     assert llm.call_count == 1
+
+
+def test_worker_records_one_model_trace_for_a_multi_batch_exam(postgres, worker_context):
+    owner, _, course, _ = worker_context
+    concept = create_concept(postgres, course, label="Derivadas")
+    accepted = _submit(postgres, course, [concept])
+    invalid = json.dumps({"questions": [_question(uuid4())]})
+    valid = json.dumps({"questions": [_question(concept)]})
+
+    def traced(answer, reason=None):
+        def call(*_args, **_kwargs):
+            record_model_call("chat", "chat-principal", reason)
+            return answer
+
+        return call
+
+    # Dos llamadas al modelo: la segunda usó respaldo y es la que queda registrada.
+    replies = iter([traced(invalid), traced(valid, "provider_failed")])
+    _, exam, _ = _run(postgres, lambda *a, **k: next(replies)(*a, **k))
+
+    assert isinstance(exam, UUID), exam
+    _role(postgres, owner)
+    (trace,) = postgres.scalar(
+        select(generation_runs.c.model_trace).where(
+            generation_runs.c.id == UUID(accepted["generation_id"])
+        )
+    )
+    assert (trace["fallbackUsed"], trace["fallbackReason"]) == (True, "provider_failed")

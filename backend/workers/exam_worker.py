@@ -226,10 +226,13 @@ def process_exam_job(engine, job, config: Config, space_id: UUID) -> UUID:
             )
         )
         if trace:
+            # Un examen hace varias llamadas (una por lote); la traza guarda una sola: la
+            # que usó un modelo de respaldo, si hubo, para poder avisarlo al estudiante.
+            summary = next((item for item in trace if item.fallbackUsed), trace[0])
             connection.execute(
                 select(
                     func.app.record_job_model_trace(
-                        job.id, job.lease_token, cast([item.model_dump() for item in trace], JSONB)
+                        job.id, job.lease_token, cast([summary.model_dump()], JSONB)
                     )
                 )
             )

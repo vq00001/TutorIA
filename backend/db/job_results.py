@@ -154,7 +154,7 @@ def _install_model_trace_write(conn: Connection) -> None:
         RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp
         AS $$
         DECLARE job app.jobs := app.lock_job_result(
-            jid, token, ARRAY['generate_chat', 'generate_lesson']
+            jid, token, ARRAY['generate_chat', 'generate_lesson', 'generate_exam']
         );
         BEGIN
             IF jsonb_typeof(trace) IS DISTINCT FROM 'array' OR jsonb_array_length(trace) <> 1 THEN
