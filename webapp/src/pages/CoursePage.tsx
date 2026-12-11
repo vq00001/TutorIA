@@ -9,11 +9,11 @@ import { ExamIcon } from '../styles/icons'
 import { CourseBreadcrumb } from '../components/ui/CourseBreadcrumb'
 
 const destinations = [
-  { title: 'Conversaciones', description: 'Continúa aprendiendo con tu tutor personal.', label: 'Abrir chats', icon: MessageCircle, href: (id: string, lastConversationId?: string) => `/cursos/${id}/chat${lastConversationId ? `?conversation=${encodeURIComponent(lastConversationId)}` : ''}` },
+  { title: 'Plan de estudio', description: 'Sigue tu ruta de clases y revisa tu progreso.', label: 'Continuar clase', icon: GraduationCap, href: (id: string, _lastConversationId?: string) => `/cursos/${id}/roadmap` },
   { title: 'Materiales', description: 'Consulta tus apuntes y documentos del curso.', label: 'Ver materiales', icon: FileText, href: (id: string, _lastConversationId?: string) => `/cursos/${encodeURIComponent(id)}/materiales` },
   { title: 'Exámenes', description: 'Practica con evaluaciones generadas desde tus materiales.', label: 'Ir a exámenes', icon: ExamIcon, href: (id: string, _lastConversationId?: string) => `/cursos/${id}/examenes` },
+  { title: 'Conversaciones', description: 'Continúa aprendiendo con tu tutor personal.', label: 'Abrir chats', icon: MessageCircle, href: (id: string, lastConversationId?: string) => `/cursos/${id}/chat${lastConversationId ? `?conversation=${encodeURIComponent(lastConversationId)}` : ''}` },
   { title: 'Progreso', description: 'Revisa qué conceptos dominas y cuáles reforzar.', label: 'Ver progreso', icon: TrendingUp, href: (id: string, _lastConversationId?: string) => `/cursos/${id}/progreso` },
-  { title: 'Plan de estudio', description: 'Sigue tu ruta de clases y revisa tu progreso.', label: 'Continuar clase', icon: GraduationCap, href: (id: string, _lastConversationId?: string) => `/cursos/${id}/roadmap` },
 ]
 
 export function CoursePage() {
