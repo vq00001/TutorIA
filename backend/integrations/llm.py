@@ -8,8 +8,8 @@ from typing import Any
 
 import requests
 
-from ..core.config import Config
 from ..core.ai_trace import record_model_call
+from ..core.config import Config
 from .personal_completion import personal_completion
 
 logger = logging.getLogger(__name__)
@@ -24,7 +24,14 @@ def chat_completion(
     max_tokens: int = 500,
     timeout: int = 180,
     response_format: dict[str, str] | None = None,
+    truncated_notice: str | None = None,
 ) -> str:
+    """Pide una respuesta al gateway.
+
+    Una respuesta cortada por max_tokens lanza ValueError, salvo que se pase
+    truncated_notice: entonces se devuelve el texto con ese aviso al final, para que
+    el corte quede señalado sin perder la respuesta.
+    """
     selected = model or config.model_llm
     requested = config.requested_model or selected
     reason = config.fallback_reason
@@ -90,11 +97,17 @@ def chat_completion(
         content = None
     if not isinstance(content, str) or not content.strip():
         raise ValueError("El AI gateway retornó una respuesta inválida")
-    if body["choices"][0].get("finish_reason") == "length":
+    truncated = body["choices"][0].get("finish_reason") == "length"
+    if truncated and truncated_notice is None:
         raise ValueError("La respuesta del AI gateway quedó incompleta por límite de tokens.")
-    answer = re.sub(r"<think>.*?</think>", "", content, flags=re.DOTALL).strip()
+    # Un razonamiento sin cerrar (respuesta cortada) también se descarta.
+    answer = re.sub(r"<think>.*?(?:</think>|$)", "", content, flags=re.DOTALL).strip()
     if not answer:
+        if truncated:
+            raise ValueError("La respuesta del AI gateway quedó incompleta por límite de tokens.")
         raise ValueError("Respuesta vacía del gateway")
+    if truncated:
+        answer = f"{answer}…\n\n{truncated_notice}"
     actual = body.get("model")
     if not isinstance(actual, str) or not actual:
         actual = selected

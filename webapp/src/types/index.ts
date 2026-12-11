@@ -69,7 +69,10 @@ export interface Course {
   description?: string;
   objectives?: string;
   subject: string;
+  /** Conceptos dominados sobre el total del curso, en porcentaje entero (lo calcula el backend). */
   progress: number;
+  masteredConcepts?: number;
+  totalConcepts?: number;
   color: string;
   icon: string;
   nextTopic: string;

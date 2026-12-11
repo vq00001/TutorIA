@@ -46,7 +46,7 @@ function graphData() {
   }
 }
 
-function mountGraph(data, context) {
+function mountGraph(data, context, props = {}) {
   const container = {}
   const effects = []
   const renderers = []
@@ -59,22 +59,32 @@ function mountGraph(data, context) {
       this.settings = sigmaSettings.resolveSettings(settings)
       sigmaSettings.validateSettings(this.settings)
       this.killCalls = 0
+      this.refreshCalls = 0
+      this.listeners = new Map()
       renderers.push(this)
     }
+    on(event, callback) { this.listeners.set(event, callback) }
     kill() { this.killCalls++ }
+    refresh() { this.refreshCalls++ }
   }
   const element = (type, props) => ({ type, props })
   const mocks = {
     react: {
-      useRef: () => ({ current: container }),
-      useState: () => [error, (value) => { error = value }],
-      useEffect: (effect) => effects.push(effect),
+      // El contenedor del canvas es la única referencia creada con null.
+      useRef: (initial) => ({ current: initial === null ? container : initial }),
+      // El error es el único estado con '' inicial; los demás (paleta) usan su valor inicial.
+      useState: (initial) => initial === ''
+        ? [error, (value) => { error = value }]
+        : [typeof initial === 'function' ? initial() : initial, () => {}],
+      useMemo: (factory) => factory(),
+      useEffect: (effect, deps) => effects.push({ effect, deps }),
     },
     'react/jsx-runtime': { jsx: element, jsxs: element },
     graphology: Graph,
     sigma: SigmaRecorder,
     'sigma/rendering': sigmaRendering,
     'sigma/settings': sigmaSettings,
+    '../../contexts/ThemeContext': { useTheme: () => ({ theme: 'light' }) },
   }
   const modules = new Map()
   function loadModule(filename) {
@@ -108,9 +118,15 @@ function mountGraph(data, context) {
   }
 
   const { KnowledgeGraph } = loadModule(componentPath)
-  KnowledgeGraph({ data })
-  assert.equal(effects.length, 1)
-  cleanup = effects[0]()
+  KnowledgeGraph({ data, ...props })
+  // Efectos: paleta del tema (variante chat), creación de Sigma y estilo/selección.
+  assert.equal(effects.length, 3)
+  const creation = effects.find((item) => item.deps.includes(data))
+  // Sigma solo se recrea con nuevos datos o, en la variante chat, con un cambio de tema.
+  assert.equal(creation.deps.length, 2)
+  assert.equal(creation.deps[0], data)
+  assert.equal(creation.deps[1], null)
+  cleanup = creation.effect()
   function unmount() {
     const dispose = cleanup
     cleanup = undefined
@@ -121,7 +137,7 @@ function mountGraph(data, context) {
   assert.equal(renderers.length, 1)
   const renderer = renderers[0]
   assert.equal(renderer.container, container)
-  return { graph: renderer.graph, settings: renderer.settings, renderer, unmount }
+  return { graph: renderer.graph, settings: renderer.settings, renderer, unmount, styleEffect: effects[2] }
 }
 
 function assertArrowPrograms(graph, settings) {
@@ -201,6 +217,30 @@ test('permite configurar un grafo sin dependencias', (context) => {
   const { graph } = mountGraph({ nodes: [{ key: 'aislado' }], edges: [] }, context)
   assert.equal(graph.order, 1)
   assert.equal(graph.size, 0)
+})
+
+test('colorea los conceptos por dominio y permite seleccionar nodos', (context) => {
+  const selected = []
+  const { graph, renderer } = mountGraph(graphData(), context, {
+    nodeColors: { limites: '#00aa00' },
+    selectedNodeId: 'limites',
+    onNodeSelect: (nodeId) => selected.push(nodeId),
+  })
+  assert.equal(renderer.settings.nodeReducer('limites', graph.getNodeAttributes('limites')).color, '#00aa00')
+  const selectedNode = renderer.settings.nodeReducer('limites', graph.getNodeAttributes('limites'))
+  const otherNode = renderer.settings.nodeReducer('derivadas', graph.getNodeAttributes('derivadas'))
+  assert.equal(selectedNode.size, otherNode.size + 4)
+  renderer.listeners.get('clickNode')({ node: 'derivadas' })
+  assert.deepEqual(selected, ['derivadas'])
+})
+
+test('cambiar colores o selección refresca sin recrear el renderizador', (context) => {
+  const { renderer, styleEffect } = mountGraph(graphData(), context)
+  // nodeColors, nodeLabels, labelColor, selectedNodeId y onNodeSelect.
+  assert.equal(styleEffect.deps.length, 5)
+  styleEffect.effect()
+  assert.equal(renderer.killCalls, 0)
+  assert.equal(renderer.refreshCalls, 1)
 })
 
 const arrowCases = [

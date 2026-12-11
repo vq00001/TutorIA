@@ -8,7 +8,7 @@ from uuid import UUID
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import JSONB, aggregate_order_by
 from sqlalchemy.engine import Connection, RowMapping
-from sqlalchemy.schema import AddConstraint, DropConstraint
+from sqlalchemy.schema import AddConstraint
 
 from .exams import exams, questions
 from .generations import generation_runs
@@ -19,6 +19,16 @@ _question_exam_key = sa.Index(
     questions.c.exam_id,
     questions.c.id,
     unique=True,
+)
+
+# Un intento retirado conserva el puntaje que tenía, sin el contenido de sus respuestas.
+# Un intento calificado queda sin puntaje solo si todas sus preguntas eran de desarrollo
+# y el alumno omitió la autoevaluación (lo garantiza app.refresh_exam_attempt_grade).
+_attempt_status_score = sa.CheckConstraint(
+    "(status = 'graded' AND (score_percent IS NULL OR score_percent BETWEEN 0 AND 100)) "
+    "OR (status = 'invalidated' AND (score_percent IS NULL OR score_percent BETWEEN 0 AND 100)) "
+    "OR (status NOT IN ('graded', 'invalidated') AND score_percent IS NULL)",
+    name="attempts_score",
 )
 
 exam_attempts = sa.Table(
@@ -42,11 +52,7 @@ exam_attempts = sa.Table(
         "status IN ('in_progress', 'expired', 'graded', 'needs_review', 'invalidated')",
         name="attempts_status",
     ),
-    sa.CheckConstraint(
-        "(status = 'graded' AND score_percent IS NOT NULL AND score_percent BETWEEN 0 AND 100) "
-        "OR (status <> 'graded' AND score_percent IS NULL)",
-        name="attempts_score",
-    ),
+    _attempt_status_score,
 )
 sa.Index(
     "exam_attempts_one_open",
@@ -103,9 +109,10 @@ _grade_status_points = sa.CheckConstraint(
     "(status = 'accepted' AND points IS NOT NULL AND points BETWEEN 0 AND 999.99999 "
     "AND method IS NOT NULL AND ("
     "(method = 'deterministic' AND feedback IS NULL) OR "
-    "(method = 'manual' AND feedback IS NOT NULL AND char_length(feedback) <= 10000 "
-    "AND feedback ~ '[^[:space:]]'))) OR "
-    "(status = 'needs_review' AND points IS NULL AND method IS NULL AND feedback IS NULL)",
+    "(method = 'manual' AND ((feedback IS NOT NULL AND char_length(feedback) <= 10000 "
+    "AND feedback ~ '[^[:space:]]') OR (feedback IS NULL AND redacted_at IS NOT NULL))))) OR "
+    "(status IN ('needs_review', 'skipped') AND points IS NULL AND method IS NULL "
+    "AND feedback IS NULL)",
     name="grades_status_points",
 )
 
@@ -119,6 +126,8 @@ grades = sa.Table(
     sa.Column("status", sa.Text, nullable=False),
     sa.Column("method", sa.Text),
     sa.Column("feedback", sa.Text),
+    # Momento en que se borró el feedback al retirar el examen; los puntos se conservan.
+    sa.Column("redacted_at", sa.DateTime(timezone=True)),
     sa.Column("grader_version", sa.Text, nullable=False, server_default="v1"),
     sa.Column(
         "created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()
@@ -183,6 +192,13 @@ def review_development_answer(
     ).scalar_one()
 
 
+def skip_development_reviews(conn: Connection, course_id: UUID, attempt_id: UUID) -> UUID:
+    """Omite las autoevaluaciones pendientes y cierra el intento con lo autocorregido."""
+    return conn.execute(
+        sa.select(sa.func.app.skip_development_reviews(course_id, attempt_id))
+    ).scalar_one()
+
+
 def _course_attempts(course_id: UUID):
     return (
         sa.select(exam_attempts)
@@ -210,9 +226,31 @@ def list_exam_attempts(
     return list(conn.execute(statement).mappings())
 
 
+def list_latest_attempts(
+    conn: Connection, course_id: UUID, exam_ids: Sequence[UUID]
+) -> dict[UUID, RowMapping]:
+    """Devuelve el intento más reciente de cada examen indicado."""
+    if not exam_ids:
+        return {}
+    statement = (
+        _course_attempts(course_id)
+        .where(exam_attempts.c.exam_id.in_(exam_ids))
+        .order_by(exam_attempts.c.exam_id, exam_attempts.c.attempt_no.desc())
+        .distinct(exam_attempts.c.exam_id)
+    )
+    return {row.exam_id: row for row in conn.execute(statement).mappings()}
+
+
 def get_exam_attempt(conn: Connection, course_id: UUID, attempt_id: UUID) -> RowMapping | None:
     statement = _course_attempts(course_id).where(exam_attempts.c.id == attempt_id)
     return conn.execute(statement).mappings().one_or_none()
+
+
+def list_attempt_solutions(conn: Connection, course_id: UUID, attempt_id: UUID) -> list[RowMapping]:
+    """Devuelve las soluciones de un intento entregado; falla si sigue abierto."""
+    statement = sa.text("SELECT * FROM app.attempt_solutions(:course_id, :attempt_id)")
+    params = {"course_id": course_id, "attempt_id": attempt_id}
+    return list(conn.execute(statement, params).mappings())
 
 
 def list_attempt_answers(
@@ -257,17 +295,27 @@ def install_exam_attempts(conn: Connection) -> None:
         table.create(conn, checkfirst=True)
         conn.exec_driver_sql(f"ALTER TABLE app.{table.name} ENABLE ROW LEVEL SECURITY")
         conn.exec_driver_sql(f"ALTER TABLE app.{table.name} FORCE ROW LEVEL SECURITY")
-    # Permite volver a ejecutar db-init sobre el esquema anterior de intentos.
-    if not any(
-        column["name"] == "feedback"
-        for column in sa.inspect(conn).get_columns("grades", schema="app")
+    # Permite volver a ejecutar db-init sobre esquemas anteriores de intentos.
+    grade_columns = {
+        column["name"] for column in sa.inspect(conn).get_columns("grades", schema="app")
+    }
+    if not {"feedback", "redacted_at"} <= grade_columns:
+        conn.exec_driver_sql("ALTER TABLE app.grades ADD COLUMN IF NOT EXISTS feedback text")
+        conn.exec_driver_sql(
+            "ALTER TABLE app.grades ADD COLUMN IF NOT EXISTS redacted_at timestamptz"
+        )
+    # Las reglas de estado y puntaje cambiaron varias veces; se reemplazan siempre para que
+    # db-init deje cualquier esquema anterior en la versión actual (son tablas pequeñas).
+    for table, constraint in (
+        ("grades", _grade_status_points),
+        ("exam_attempts", _attempt_status_score),
     ):
-        conn.exec_driver_sql("ALTER TABLE app.grades ADD COLUMN feedback text")
-        conn.execute(DropConstraint(_grade_status_points, isolate_from_table=False))
-        conn.execute(AddConstraint(_grade_status_points, isolate_from_table=False))
+        conn.exec_driver_sql(f"ALTER TABLE app.{table} DROP CONSTRAINT IF EXISTS {constraint.name}")
+        conn.execute(AddConstraint(constraint, isolate_from_table=False))
     _install_attempt_access(conn)
     _install_attempt_writes(conn)
     _install_development_review(conn)
+    _install_attempt_solutions(conn)
     _install_attempt_invalidation(conn)
 
 
@@ -477,8 +525,12 @@ def _install_development_review(conn: Connection) -> None:
                 score_percent = CASE WHEN result.pending THEN NULL ELSE result.percent END,
                 graded_at = CASE WHEN result.pending THEN NULL ELSE clock_timestamp() END
             FROM (
+                -- Las respuestas omitidas (autoevaluación no hecha) no cuentan en el
+                -- puntaje; si todas lo fueron, el intento queda sin puntaje.
                 SELECT bool_or(g.status = 'needs_review') AS pending,
-                    100 * sum(g.points) / sum(q.max_points) AS percent
+                    100 * sum(g.points) FILTER (WHERE g.status = 'accepted')
+                        / NULLIF(sum(q.max_points) FILTER (WHERE g.status = 'accepted'), 0)
+                        AS percent
                 FROM app.answers AS a
                 JOIN app.grades AS g ON g.answer_id = a.id
                 JOIN app.questions AS q ON q.id = a.question_id
@@ -541,6 +593,116 @@ def _install_development_review(conn: Connection) -> None:
     signature = "app.review_development_answer(uuid, uuid, uuid, numeric, text)"
     conn.exec_driver_sql(f"REVOKE ALL ON FUNCTION {signature} FROM PUBLIC")
     conn.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {signature} TO tutoria_api")
+    conn.exec_driver_sql(
+        """CREATE OR REPLACE FUNCTION app.skip_development_reviews(cid uuid, aid uuid)
+        RETURNS uuid
+        LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+        AS $$
+        DECLARE
+            eid uuid;
+            attempt_status text;
+        BEGIN
+            SELECT a.exam_id INTO eid FROM app.exam_attempts AS a
+            JOIN app.exams AS e ON e.id = a.exam_id
+            JOIN app.generation_runs AS g ON g.id = e.generation_id
+            WHERE a.id = aid AND g.course_id = cid AND g.user_id = app.course_actor();
+            IF NOT FOUND OR NOT app.lock_attempt_exam(cid, eid) THEN
+                RAISE EXCEPTION 'NOT_AUTHORIZED' USING ERRCODE = '42501';
+            END IF;
+            SELECT status INTO attempt_status FROM app.exam_attempts WHERE id = aid FOR UPDATE;
+            IF attempt_status = 'graded' AND EXISTS (
+                SELECT FROM app.answers AS a JOIN app.grades AS g ON g.answer_id = a.id
+                WHERE a.attempt_id = aid AND g.status = 'skipped'
+            ) THEN
+                RETURN aid;  -- Reintento idempotente de la misma omisión.
+            END IF;
+            IF attempt_status <> 'needs_review' THEN
+                RAISE EXCEPTION 'ATTEMPT_NOT_PENDING_REVIEW' USING ERRCODE = '23514';
+            END IF;
+            -- Omitir es definitivo: las respuestas omitidas ya no se pueden autoevaluar.
+            UPDATE app.grades AS g SET status = 'skipped'
+            FROM app.answers AS a
+            WHERE g.answer_id = a.id AND a.attempt_id = aid AND g.status = 'needs_review';
+            PERFORM app.refresh_exam_attempt_grade(aid);
+            RETURN aid;
+        END
+        $$"""
+    )
+    conn.exec_driver_sql(
+        "REVOKE ALL ON FUNCTION app.skip_development_reviews(uuid, uuid) FROM PUBLIC"
+    )
+    conn.exec_driver_sql(
+        "GRANT EXECUTE ON FUNCTION app.skip_development_reviews(uuid, uuid) TO tutoria_api"
+    )
+
+
+def _install_attempt_solutions(conn: Connection) -> None:
+    # Única vía de lectura de question_keys/correct_options para la API: exige un
+    # intento propio ya entregado, así ninguna solución se consulta durante la rendición.
+    conn.exec_driver_sql(
+        """CREATE OR REPLACE FUNCTION app.attempt_solutions(cid uuid, aid uuid)
+        RETURNS TABLE (
+            question_id uuid,
+            correct_option_ids uuid[],
+            explanation text,
+            expected_answer text,
+            rubric jsonb,
+            sources jsonb
+        )
+        LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+        AS $$
+        DECLARE
+            eid uuid;
+            attempt_status text;
+        BEGIN
+            IF NOT app.has_course_role(cid, ARRAY['student', 'coordinator']) THEN
+                RAISE EXCEPTION 'NOT_AUTHORIZED' USING ERRCODE = '42501';
+            END IF;
+            SELECT a.exam_id, a.status INTO eid, attempt_status FROM app.exam_attempts AS a
+            JOIN app.exams AS e ON e.id = a.exam_id
+            JOIN app.generation_runs AS g ON g.id = e.generation_id
+            WHERE a.id = aid AND g.course_id = cid AND g.user_id = app.course_actor()
+              AND e.status = 'ready';
+            IF NOT FOUND THEN
+                RAISE EXCEPTION 'NOT_AUTHORIZED' USING ERRCODE = '42501';
+            END IF;
+            IF attempt_status NOT IN ('needs_review', 'graded') THEN
+                RAISE EXCEPTION 'ATTEMPT_NOT_SUBMITTED' USING ERRCODE = '23514';
+            END IF;
+            RETURN QUERY
+            SELECT q.id,
+                coalesce(
+                    (SELECT array_agg(k.option_id ORDER BY o.position)
+                     FROM app.correct_options AS k
+                     JOIN app.question_options AS o ON o.id = k.option_id
+                     WHERE k.question_id = q.id),
+                    ARRAY[]::uuid[]
+                ),
+                key.explanation, key.expected_answer, key.rubric,
+                coalesce(
+                    (SELECT jsonb_agg(jsonb_build_object('documentId', doc.id, 'title', doc.title)
+                                      ORDER BY doc.first_ordinal)
+                     FROM (
+                        SELECT d.id, d.title, min(qs.ordinal) AS first_ordinal
+                        FROM app.question_sources AS qs
+                        JOIN app.generation_sources AS s
+                          ON s.request_id = qs.request_id AND s.rank = qs.source_rank
+                        JOIN app.documents AS d ON d.id = s.document_id
+                        WHERE qs.question_id = q.id AND d.course_id = cid AND d.status = 'active'
+                        GROUP BY d.id, d.title
+                     ) AS doc),
+                    '[]'::jsonb
+                )
+            FROM app.questions AS q
+            JOIN app.question_keys AS key ON key.question_id = q.id
+            WHERE q.exam_id = eid
+            ORDER BY q.position;
+        END
+        $$"""
+    )
+    signature = "app.attempt_solutions(uuid, uuid)"
+    conn.exec_driver_sql(f"REVOKE ALL ON FUNCTION {signature} FROM PUBLIC")
+    conn.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {signature} TO tutoria_api")
 
 
 def _install_attempt_invalidation(conn: Connection) -> None:
@@ -549,9 +711,18 @@ def _install_attempt_invalidation(conn: Connection) -> None:
         LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp
         AS $$
         BEGIN
-            UPDATE app.exam_attempts SET status = 'invalidated', score_percent = NULL, graded_at = NULL
+            -- Se conserva el historial numérico (puntaje, fechas, puntos y evidencia de
+            -- dominio) y se borra todo contenido derivado de la fuente eliminada:
+            -- respuestas escritas, opciones elegidas y feedback de autoevaluación.
+            UPDATE app.exam_attempts SET status = 'invalidated'
             WHERE exam_id = NEW.id AND status <> 'invalidated';
-            DELETE FROM app.answers WHERE exam_id = NEW.id;
+            DELETE FROM app.answer_selections AS s USING app.answers AS a
+            WHERE s.answer_id = a.id AND a.exam_id = NEW.id;
+            UPDATE app.answers SET text_answer = NULL
+            WHERE exam_id = NEW.id AND text_answer IS NOT NULL;
+            UPDATE app.grades AS g SET feedback = NULL, redacted_at = clock_timestamp()
+            FROM app.answers AS a
+            WHERE g.answer_id = a.id AND a.exam_id = NEW.id AND g.feedback IS NOT NULL;
             RETURN NULL;
         END
         $$"""

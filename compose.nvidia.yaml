@@ -1,3 +1,8 @@
 services:
   ollama:
     gpus: all
+    environment:
+      # Los kernels CUDA se compilan (JIT) en la primera ejecución y pueden tardar
+      # varios minutos; guardarlos en el volumen evita repetirlo al recrear el contenedor.
+      CUDA_CACHE_PATH: /root/.ollama/cuda-cache
+      CUDA_CACHE_MAXSIZE: "1073741824"

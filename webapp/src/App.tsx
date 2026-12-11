@@ -13,6 +13,7 @@ const ChatPage = lazy(() => import('./pages/ChatPage').then((m) => ({ default: m
 const MaterialsPage = lazy(() => import('./pages/MaterialsPage').then((m) => ({ default: m.MaterialsPage })))
 const CreateCoursePage = lazy(() => import('./pages/CreateCoursePage').then((m) => ({ default: m.CreateCoursePage })))
 const RoadmapPage = lazy(() => import('./pages/RoadmapPage').then((m) => ({ default: m.RoadmapPage })))
+const CourseProgressPage = lazy(() => import('./pages/CourseProgressPage').then((m) => ({ default: m.CourseProgressPage })))
 const ExamPage = lazy(() => import('./pages/ExamPage').then((m) => ({ default: m.ExamPage })))
 const TakeExamPage = lazy(() => import('./pages/TakeExamPage').then((m) => ({ default: m.TakeExamPage })))
 
@@ -29,6 +30,7 @@ export default function App() {
     <Route path="/cursos/:courseId/examenes" element={<ExamPage />} />
     <Route path="/cursos/:courseId/examen/:examId" element={<TakeExamPage />} />
     <Route path="/cursos/:courseId/roadmap/" element={<RoadmapPage />} />
+    <Route path="/cursos/:courseId/progreso" element={<CourseProgressPage />} />
     <Route path="/cursos/:courseId/materiales" element={<MaterialsPage />} />
     <Route path="*" element={<Navigate to="/" replace />} />
   </Routes></Suspense></AppShell></AppDataProvider></AuthGate></ToastProvider>

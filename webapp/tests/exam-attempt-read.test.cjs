@@ -60,7 +60,8 @@ test('consulta intento con GET y conserva los datos del contrato', async () => {
   assert.deepEqual(calls.map(({ url }) => url), [
     '/api/v1/courses/course%2Fa/exams/exam-1/attempts/attempt-1',
   ])
-  assert.equal(calls[0].options, undefined)
+  // GET por defecto: solo se pasa la señal opcional de cancelación.
+  assert.equal(calls[0].options?.method, undefined)
   assert.deepEqual(JSON.parse(JSON.stringify(result)), attempt)
 })
 
@@ -69,6 +70,6 @@ test('propaga error HTTP al consultar un intento inexistente', async () => {
 
   await assert.rejects(
     api.loadExamAttempt('course-1', 'exam-1', 'missing'),
-    { message: 'No se pudo cargar el intento.' },
+    { message: /^No se pudo cargar el intento\./, status: 404 },
   )
 })

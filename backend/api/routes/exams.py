@@ -1,10 +1,10 @@
 """Consulta de exámenes propios y solicitudes de generación."""
 
 from datetime import datetime, timedelta, timezone
-from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
 
+import sqlalchemy as sa
 from fastapi import APIRouter, Header, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
@@ -12,32 +12,51 @@ from sqlalchemy.exc import DBAPIError
 
 from ...core.config import Config
 from ...db.courses import get_member_course
+from ...db.exam_attempts import list_latest_attempts
 from ...db.exams import get_exam, list_exam_questions, list_exams
+from ...db.learning_catalog import concepts
 from ...db.submissions import CourseUnavailable, SubmissionConflict, submit_generation
-from .dependencies import AuthenticatedConnection, ErrorResponse, error_response
+from ...integrations.user_ai import requested_model
+from .dependencies import (
+    GENERATION_QUOTA_MESSAGE,
+    AuthenticatedConnection,
+    ErrorResponse,
+    error_response,
+)
+from .exam_attempts import AttemptSummary, attempt_summary
 
 router = APIRouter(prefix="/courses/{courseId}/exams", tags=["Exams"])
 _ERRORS = {code: {"model": ErrorResponse} for code in (401, 404, 422)}
 ExamKind = Literal["diagnostic", "practice"]
 QuestionKind = Literal["alternatives", "multiple", "development", "true_false"]
+Difficulty = Literal["easy", "medium", "hard"]
 
 
 class GenerateExamRequest(BaseModel):
-    topic: str = Field(min_length=1, max_length=255)
+    conceptIds: list[UUID] = Field(min_length=1, max_length=20)
     questionCount: int = Field(ge=1, le=20)
+    kind: ExamKind = "practice"
+    difficulty: Difficulty = "medium"
     durationMinutes: int = Field(default=30, ge=1, le=120)
     questionTypes: list[Literal["alternatives", "multiple", "development", "true-false"]] | None = (
         Field(default=None, min_length=1, max_length=4)
     )
 
-    @field_validator("topic", mode="before")
+    @field_validator("conceptIds", "questionTypes")
     @classmethod
-    def normalize_topic(cls, value: object) -> object:
-        if isinstance(value, str):
-            if "\x00" in value:
-                raise ValueError("Tema inválido")
-            return value.strip()
+    def unique_items(cls, value: list | None) -> list | None:
+        if value is not None and len(set(value)) != len(value):
+            raise ValueError("No se permiten elementos repetidos")
         return value
+
+
+def _course_has_concepts(connection, course_id: UUID, concept_ids: list[UUID]) -> bool:
+    found = connection.scalar(
+        sa.select(sa.func.count())
+        .select_from(concepts)
+        .where(concepts.c.course_id == course_id, concepts.c.id.in_(concept_ids))
+    )
+    return found == len(concept_ids)
 
 
 class ExamSummary(BaseModel):
@@ -49,6 +68,7 @@ class ExamSummary(BaseModel):
     durationSeconds: int
     publishedAt: datetime
     questionCount: int
+    lastAttempt: AttemptSummary | None
 
 
 class ExamOption(BaseModel):
@@ -62,7 +82,9 @@ class ExamQuestion(BaseModel):
     position: int
     kind: QuestionKind
     prompt: str
-    maxPoints: Decimal
+    maxPoints: float
+    conceptId: UUID | None
+    conceptLabel: str | None
     options: list[ExamOption]
 
 
@@ -87,7 +109,7 @@ class AcceptedResponse(BaseModel):
     data: AcceptedExam
 
 
-def _summary(row) -> ExamSummary:
+def _summary(row, last_attempt=None) -> ExamSummary:
     return ExamSummary(
         id=row.id,
         generationId=row.generation_id,
@@ -97,6 +119,7 @@ def _summary(row) -> ExamSummary:
         durationSeconds=row.duration_seconds,
         publishedAt=row.published_at,
         questionCount=row.question_count,
+        lastAttempt=attempt_summary(last_attempt) if last_attempt is not None else None,
     )
 
 
@@ -108,9 +131,9 @@ def exams_index(
 ) -> ExamsResponse | JSONResponse:
     if get_member_course(connection, courseId) is None:
         return error_response(404, "COURSE_NOT_FOUND", "Clase no encontrada.")
-    return ExamsResponse(
-        data=[_summary(row) for row in list_exams(connection, courseId, limit=limit)]
-    )
+    rows = list_exams(connection, courseId, limit=limit)
+    latest = list_latest_attempts(connection, courseId, [row.id for row in rows])
+    return ExamsResponse(data=[_summary(row, latest.get(row.id)) for row in rows])
 
 
 @router.get("/{examId}", response_model=ExamResponse, responses=_ERRORS)
@@ -128,12 +151,15 @@ def exams_detail(
             position=item.position,
             kind=item.kind,
             prompt=item.prompt,
-            maxPoints=item.max_points,
+            maxPoints=float(item.max_points),
+            conceptId=item.concept_id,
+            conceptLabel=item.concept_label,
             options=item.options,
         )
         for item in list_exam_questions(connection, courseId, examId)
     ]
-    return ExamResponse(data=ExamDetail(**_summary(row).model_dump(), questions=questions))
+    latest = list_latest_attempts(connection, courseId, [row.id]).get(row.id)
+    return ExamResponse(data=ExamDetail(**_summary(row, latest).model_dump(), questions=questions))
 
 
 @router.post(
@@ -152,6 +178,8 @@ def exams_generate(
         return error_response(422, "INVALID_IDEMPOTENCY_KEY", "La clave no puede estar vacía.")
     if get_member_course(connection, courseId) is None:
         return error_response(404, "COURSE_NOT_FOUND", "Clase no encontrada.")
+    if not _course_has_concepts(connection, courseId, payload.conceptIds):
+        return error_response(422, "UNKNOWN_CONCEPT", "Algún concepto no pertenece a la clase.")
     try:
         config = Config.from_env()
         result = submit_generation(
@@ -160,12 +188,14 @@ def exams_generate(
             key=key,
             kind="exam",
             provider="ai_gateway",
-            model_name=config.model_llm,
+            model_name=requested_model(connection),
             model_revision=config.model_llm_revision,
             prompt_version="v1",
             deadline_at=datetime.now(timezone.utc) + timedelta(minutes=15),
             payload={
-                "topic": payload.topic,
+                "concept_ids": [str(concept_id) for concept_id in payload.conceptIds],
+                "exam_kind": payload.kind,
+                "difficulty": payload.difficulty,
                 "question_count": payload.questionCount,
                 "duration_seconds": payload.durationMinutes * 60,
                 "question_types": [kind.replace("-", "_") for kind in payload.questionTypes]
@@ -181,7 +211,7 @@ def exams_generate(
         sqlstate = getattr(exc.orig, "sqlstate", None)
         primary = getattr(getattr(exc.orig, "diag", None), "message_primary", None)
         if (sqlstate, primary) == ("23514", "GENERATION_QUOTA_EXCEEDED"):
-            return error_response(429, primary, "Se alcanzó la cuota de generación.")
+            return error_response(429, primary, GENERATION_QUOTA_MESSAGE)
         if sqlstate == "42501":
             return error_response(403, "EXAM_FORBIDDEN", "La cuenta no puede generar exámenes.")
         raise

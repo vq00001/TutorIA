@@ -5,7 +5,7 @@ from datetime import date, datetime
 from typing import Generic, Literal, TypeVar
 from uuid import UUID
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pydantic.alias_generators import to_camel
@@ -27,7 +27,11 @@ from ...db.learning_plans import (
     list_learning_goals,
     set_learning_goal_status,
 )
-from ...db.learning_progress import list_concept_mastery
+from ...db.learning_progress import (
+    list_concept_attempt_evidence,
+    list_concept_mastery,
+    list_recent_submitted_exams,
+)
 from .dependencies import AuthenticatedConnection, ErrorResponse, error_response
 
 router = APIRouter(prefix="/courses/{courseId}", tags=["Learning"])
@@ -79,8 +83,33 @@ class Mastery(LearningRow):
     concept_id: UUID
     label: str
     evidence_count: int
+    retired_evidence_count: int
+    evidence_exam_count: int
     score: float
     level: str
+
+
+class RecentExam(LearningRow):
+    id: UUID
+    exam_id: UUID
+    title: str
+    status: Literal["graded", "needs_review"]
+    completed_at: datetime
+    score: float | None
+    counts_for_mastery: bool
+    concepts_evaluated: int
+    concept_ids: list[UUID]
+
+
+class ConceptEvidence(LearningRow):
+    attempt_id: UUID
+    exam_id: UUID
+    exam_title: str
+    attempt_no: int
+    submitted_at: datetime
+    correct: int
+    total: int
+    counts_for_mastery: bool
 
 
 class Goal(LearningRow):
@@ -179,6 +208,46 @@ def progress(courseId: UUID, connection: AuthenticatedConnection):
             Mastery.model_validate(dict(row)) for row in list_concept_mastery(connection, courseId)
         ]
     )
+
+
+@router.get(
+    "/progress/recent-exams",
+    response_model=Result[list[RecentExam]],
+    responses=_ERRORS,
+)
+def recent_progress_exams(
+    courseId: UUID,
+    connection: AuthenticatedConnection,
+    limit: int = Query(default=10, ge=1, le=100),
+):
+    if get_member_course(connection, courseId) is None:
+        return _missing()
+    results = []
+    for row in list_recent_submitted_exams(connection, courseId, limit=limit):
+        item = dict(row)
+        item["concepts_evaluated"] = len(item["concept_ids"])
+        item["score"] = None if item["score"] is None else round(float(item["score"]), 2)
+        results.append(RecentExam.model_validate(item))
+    return Result(data=results)
+
+
+@router.get(
+    "/progress/concepts/{conceptId}/evidence",
+    response_model=Result[list[ConceptEvidence]],
+    responses=_ERRORS,
+)
+def concept_evidence(
+    courseId: UUID,
+    conceptId: UUID,
+    connection: AuthenticatedConnection,
+    limit: int = Query(default=20, ge=1, le=100),
+):
+    if get_member_course(connection, courseId) is None or not has_concept(
+        connection, courseId, conceptId
+    ):
+        return _missing()
+    rows = list_concept_attempt_evidence(connection, courseId, conceptId, limit=limit)
+    return Result(data=[ConceptEvidence.model_validate(dict(row)) for row in rows])
 
 
 @router.post(

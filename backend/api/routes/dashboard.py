@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from ...db.courses import get_member_course
 from ...db.dashboard import daily_study_seconds, page_activity
 from ...db.invitations import list_my_invitations
+from ...db.learning_progress import course_mastery_totals
 from .dependencies import AuthenticatedConnection, ErrorResponse, error_response
 
 router = APIRouter()
@@ -28,6 +29,8 @@ class DashboardSummary(BaseModel):
     studyHoursByDay: list[float]
     studyByDay: list[StudyDay]
     pendingInvitations: int
+    # Conceptos dominados por el usuario en todos sus cursos.
+    masteredConcepts: int
 
 
 class DashboardResponse(BaseModel):
@@ -85,6 +88,9 @@ def dashboard_summary(connection: AuthenticatedConnection) -> DashboardResponse:
             studyHoursByDay=[day.seconds / 3600 for day in days],
             studyByDay=days,
             pendingInvitations=len(list_my_invitations(connection)),
+            masteredConcepts=sum(
+                mastered for mastered, _ in course_mastery_totals(connection).values()
+            ),
         )
     )
 

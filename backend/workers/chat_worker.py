@@ -13,15 +13,29 @@ from sqlalchemy import URL, cast, create_engine, func, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.exc import SQLAlchemyError
 
-from ..core.config import Config
 from ..core.ai_trace import capture_model_trace
+from ..core.config import Config
 from ..db.connection import set_user_context
 from ..db.jobs import claim_job, fail_job, recover_jobs, renew_job_lease
 from ..db.vector_search import generation_sources_for_hits, search_course_chunks
 from ..integrations.embeddings import embed
 from ..integrations.llm import chat_completion
 from ..integrations.user_ai import resolve_user_config
+from .exam_worker import exam_failure, process_exam_job
 from .lesson_worker import lesson_failure, process_lesson_job
+
+# Trabajos generativos que comparten este worker, con su procesador y su clasificación de fallos.
+GENERATIVE_JOBS = {
+    "generate_lesson": (process_lesson_job, lesson_failure),
+    "generate_exam": (process_exam_job, exam_failure),
+}
+
+
+# Unas 250 palabras caben de sobra en 900 tokens; si el modelo se extiende igual, la
+# respuesta se entrega recortada con aviso en vez de perderse (~45 s a 20 tokens/s).
+ANSWER_WORDS = 250
+ANSWER_MAX_TOKENS = 900
+TRUNCATED_NOTICE = "_(Respuesta recortada por longitud. Pide que continúe si necesitas el resto.)_"
 
 
 def worker_engine():
@@ -134,13 +148,21 @@ def process_job(engine, job, config: Config, space_id: UUID) -> None:
         "Responde en el idioma de la pregunta. Puedes usar conocimiento general, pero "
         "prioriza el contexto documental y no inventes hechos atribuidos a él. "
         "Si el contexto no alcanza, dilo claramente. No agregues una lista de referencias: "
-        "el sistema las adjuntará por separado.\n\n"
+        "el sistema las adjuntará por separado. Sé breve y directo: responde en menos de "
+        f"{ANSWER_WORDS} palabras, salvo que la pregunta pida explícitamente más detalle.\n\n"
         f"Conversación previa:\n{_history_text(history_rows) or '(Es el primer mensaje.)'}\n\n"
         f"Pregunta: {question}\n\n"
         f"Contexto documental:\n{context or '(No se encontraron chunks relevantes.)'}"
     )
     with capture_model_trace() as trace:
-        answer = chat_completion(chat_config, prompt, temperature=0, max_tokens=500, timeout=180)
+        answer = chat_completion(
+            chat_config,
+            prompt,
+            temperature=0,
+            max_tokens=ANSWER_MAX_TOKENS,
+            timeout=180,
+            truncated_notice=TRUNCATED_NOTICE,
+        )
     body = json.dumps(
         {"messages": [{"role": "user", "content": prompt}]}, ensure_ascii=False
     ).encode()
@@ -218,7 +240,9 @@ def main() -> None:
         while True:
             with engine.begin() as connection:
                 recover_jobs(connection)
-                job = claim_job(connection, "chat-worker", kinds=["generate_chat", "generate_lesson"])
+                job = claim_job(
+                    connection, "chat-worker", kinds=["generate_chat", *GENERATIVE_JOBS]
+                )
             if job is None:
                 time.sleep(2)
                 continue
@@ -230,8 +254,8 @@ def main() -> None:
             )
             heartbeat.start()
             try:
-                if job.kind == "generate_lesson":
-                    process_lesson_job(engine, job, config, space_id)
+                if job.kind in GENERATIVE_JOBS:
+                    GENERATIVE_JOBS[job.kind][0](engine, job, config, space_id)
                 else:
                     process_job(engine, job, config, space_id)
                 print(f"Trabajo procesado: {job.id} ({job.kind})", flush=True)
@@ -242,8 +266,8 @@ def main() -> None:
                 requests.RequestException,
                 SQLAlchemyError,
             ) as exc:
-                if job.kind == "generate_lesson":
-                    error_code, retryable = lesson_failure(exc)
+                if job.kind in GENERATIVE_JOBS:
+                    error_code, retryable = GENERATIVE_JOBS[job.kind][1](exc)
                     print(f"Error al procesar {job.id}: {error_code}", flush=True)
                     if error_code == "JOB_LEASE_LOST":
                         continue

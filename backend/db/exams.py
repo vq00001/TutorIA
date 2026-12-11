@@ -271,8 +271,10 @@ def list_exam_questions(conn: Connection, course_id: UUID, exam_id: UUID) -> lis
             questions,
             sa.func.coalesce(options, sa.cast([], JSONB)).label("options"),
             sa.func.coalesce(sources, sa.cast([], JSONB)).label("sources"),
+            concepts.c.label.label("concept_label"),
         )
         .join(exams, exams.c.id == questions.c.exam_id)
+        .outerjoin(concepts, concepts.c.id == questions.c.concept_id)
         .join(generation_runs, generation_runs.c.id == exams.c.generation_id)
         .where(exams.c.id == exam_id, generation_runs.c.course_id == course_id)
         .order_by(questions.c.position)
@@ -495,8 +497,9 @@ def _install_exam_writes(conn: Connection) -> None:
         $$"""
     )
     signature = "app.publish_exam(uuid, uuid, text, text, integer, jsonb)"
-    conn.exec_driver_sql(f"REVOKE ALL ON FUNCTION {signature} FROM PUBLIC")
-    conn.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {signature} TO tutoria_api")
+    # Solo se publica desde el worker vía app.publish_exam_job, que valida el job.
+    # La revocación explícita también retira el permiso en bases ya instaladas.
+    conn.exec_driver_sql(f"REVOKE ALL ON FUNCTION {signature} FROM PUBLIC, tutoria_api, tutoria_worker")
 
 
 def _install_exam_invalidation(conn: Connection) -> None:

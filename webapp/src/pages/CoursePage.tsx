@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ArrowLeft, ArrowRight, BookOpenCheck, Check, FileText, GraduationCap, MessageCircle, Pencil, Plus, Settings, Users } from 'lucide-react'
+import { ArrowLeft, ArrowRight, BookOpenCheck, Check, FileText, GraduationCap, MessageCircle, Pencil, Plus, Settings, TrendingUp, Users } from 'lucide-react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useAppData } from '../contexts/AppDataContext'
 import { CourseSettingsPanel } from '../components/courses/CourseSettingsPanel'
@@ -11,7 +11,8 @@ import { CourseBreadcrumb } from '../components/ui/CourseBreadcrumb'
 const destinations = [
   { title: 'Conversaciones', description: 'Continúa aprendiendo con tu tutor personal.', label: 'Abrir chats', icon: MessageCircle, href: (id: string, lastConversationId?: string) => `/cursos/${id}/chat${lastConversationId ? `?conversation=${encodeURIComponent(lastConversationId)}` : ''}` },
   { title: 'Materiales', description: 'Consulta tus apuntes y documentos del curso.', label: 'Ver materiales', icon: FileText, href: (id: string, _lastConversationId?: string) => `/cursos/${encodeURIComponent(id)}/materiales` },
-  { title: 'Exámenes', description: 'Practica y revisa tu progreso con evaluaciones.', label: 'Ir a exámenes', icon: ExamIcon, href: (id: string, _lastConversationId?: string) => `/cursos/${id}/examenes` },
+  { title: 'Exámenes', description: 'Practica con evaluaciones generadas desde tus materiales.', label: 'Ir a exámenes', icon: ExamIcon, href: (id: string, _lastConversationId?: string) => `/cursos/${id}/examenes` },
+  { title: 'Progreso', description: 'Revisa qué conceptos dominas y cuáles reforzar.', label: 'Ver progreso', icon: TrendingUp, href: (id: string, _lastConversationId?: string) => `/cursos/${id}/progreso` },
   { title: 'Plan de estudio', description: 'Sigue tu ruta de clases y revisa tu progreso.', label: 'Continuar clase', icon: GraduationCap, href: (id: string, _lastConversationId?: string) => `/cursos/${id}/roadmap` },
 ]
 
@@ -60,7 +61,7 @@ export function CoursePage() {
         <span className="eyebrow">TU ESPACIO DE APRENDIZAJE</span>
         <h1>{course.name}</h1>
         <p className="course-hero-description">{course.description || 'Un espacio para organizar tus materiales y avanzar en tus objetivos de aprendizaje.'}</p>
-        <div className="course-hero-meta"><span><GraduationCap size={15} /> {course.subject || 'Curso personal'}</span><span><BookOpenCheck size={15} /> {course.progress}% completado</span></div>
+        <div className="course-hero-meta"><span><GraduationCap size={15} /> {course.subject || 'Curso personal'}</span><span><BookOpenCheck size={15} /> {course.totalConcepts ? `${course.progress}% dominado · ${course.masteredConcepts ?? 0} de ${course.totalConcepts} conceptos` : 'Sin conceptos todavía'}</span></div>
         <div className="course-progress-track"><span style={{ width: `${Math.max(0, Math.min(100, course.progress))}%` }} /></div>
       </header>
 

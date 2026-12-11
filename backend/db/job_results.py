@@ -144,6 +144,7 @@ def install_job_results(conn: Connection) -> None:
         conn.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {signature} TO tutoria_worker")
     _install_model_trace_write(conn)
     _install_lesson_job_read(conn)
+    _install_exam_job_read(conn)
     _install_job_cleanup(conn)
 
 
@@ -153,7 +154,7 @@ def _install_model_trace_write(conn: Connection) -> None:
         RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp
         AS $$
         DECLARE job app.jobs := app.lock_job_result(
-            jid, token, ARRAY['generate_chat', 'generate_lesson']
+            jid, token, ARRAY['generate_chat', 'generate_lesson', 'generate_exam']
         );
         BEGIN
             IF jsonb_typeof(trace) IS DISTINCT FROM 'array' OR jsonb_array_length(trace) <> 1 THEN
@@ -196,6 +197,37 @@ def _install_lesson_job_read(conn: Connection) -> None:
         $$
     """)
     signature = "app.read_lesson_job_context(uuid, uuid)"
+    conn.exec_driver_sql(f"REVOKE ALL ON FUNCTION {signature} FROM PUBLIC, tutoria_api")
+    conn.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {signature} TO tutoria_worker")
+
+
+def _install_exam_job_read(conn: Connection) -> None:
+    # El worker no lee app.concepts: recibe solo los conceptos pedidos del curso del job.
+    conn.exec_driver_sql("""
+        CREATE OR REPLACE FUNCTION app.read_exam_job_context(jid uuid, token uuid) RETURNS jsonb
+        LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+        AS $$
+        DECLARE
+            job app.jobs := app.lock_job_result(jid, token, ARRAY['generate_exam']);
+            requested jsonb := job.payload -> 'concept_ids';
+            found jsonb;
+            model text;
+        BEGIN
+            IF jsonb_typeof(requested) IS DISTINCT FROM 'array' THEN
+                RETURN NULL;
+            END IF;
+            SELECT coalesce(jsonb_agg(jsonb_build_object(
+                       'id', c.id, 'label', c.label, 'description', c.description)), '[]'::jsonb)
+            INTO found
+            FROM app.concepts AS c
+            WHERE c.course_id = job.course_id
+              AND c.id::text IN (SELECT jsonb_array_elements_text(requested));
+            SELECT model_name INTO model FROM app.generation_runs WHERE id = job.target_id;
+            RETURN jsonb_build_object('concepts', found, 'model_name', model);
+        END
+        $$
+    """)
+    signature = "app.read_exam_job_context(uuid, uuid)"
     conn.exec_driver_sql(f"REVOKE ALL ON FUNCTION {signature} FROM PUBLIC, tutoria_api")
     conn.exec_driver_sql(f"GRANT EXECUTE ON FUNCTION {signature} TO tutoria_worker")
 

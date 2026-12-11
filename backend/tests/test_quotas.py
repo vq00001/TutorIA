@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import func, select, update
@@ -6,6 +6,7 @@ from sqlalchemy.exc import IntegrityError, ProgrammingError
 
 from db.documents import DuplicateDocumentWarning, delete_document, list_documents, register_upload
 from db.generations import generation_runs, stop_generation
+from db.jobs import enqueue_job, jobs
 from db.quotas import quota_limits, upload_usage
 
 from . import test_exams
@@ -102,3 +103,40 @@ def test_generation_quota_counts_queued_and_running_across_courses(postgres, quo
     assert _generation(postgres, other, record=False)
     assert stop_generation(postgres, running, status="failed")
     assert _generation(postgres, course, record=False)
+
+
+def test_expired_generations_release_the_quota_without_a_worker(postgres, quota_context):
+    owner, _, course, other = quota_context
+    stuck = []
+    for target in (course, other):
+        generation = _generation(postgres, target, record=False)
+        enqueue_job(
+            postgres,
+            target,
+            kind="generate_exam",
+            target_id=generation,
+            idempotency_key=f"stuck-{generation}",
+            deadline_at=datetime.now(timezone.utc) + timedelta(minutes=15),
+        )
+        stuck.append(generation)
+    with pytest.raises(IntegrityError, match="GENERATION_QUOTA_EXCEEDED"), postgres.begin_nested():
+        _generation(postgres, course, record=False)
+
+    # Ningún worker tomó los jobs y su plazo venció.
+    postgres.exec_driver_sql("RESET ROLE")
+    postgres.execute(
+        update(jobs)
+        .where(jobs.c.target_id.in_(stuck))
+        .values(deadline_at=func.now() - timedelta(seconds=1), created_at=func.now() - timedelta(minutes=20))
+    )
+    _role(postgres, owner)
+    assert _generation(postgres, course, record=False)
+    postgres.exec_driver_sql("RESET ROLE")
+    assert set(
+        postgres.execute(
+            select(generation_runs.c.status).where(generation_runs.c.id.in_(stuck))
+        ).scalars()
+    ) == {"failed"}
+    assert set(
+        postgres.execute(select(jobs.c.error_code).where(jobs.c.target_id.in_(stuck))).scalars()
+    ) == {"DEADLINE_EXCEEDED"}

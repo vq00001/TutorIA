@@ -6,6 +6,10 @@ import type { GraphologyEdgeExport, GraphologyExport, GraphologyNodeExport } fro
 import { useTheme } from '../../contexts/ThemeContext'
 
 const record = (value: unknown): Record<string, unknown> => value && typeof value === 'object' ? value as Record<string, unknown> : {}
+const DEFAULT_NODE_COLOR = '#8839ef'
+// Referencia estable: un `{}` por defecto cambiaría en cada render.
+const NO_NODE_COLORS: Record<string, string> = {}
+type GraphStyle = { nodeColors: Record<string, string>; nodeLabels?: Record<string, string>; labelColor?: string; selectedNodeId?: string; onNodeSelect?: (nodeId: string) => void }
 type ChatPalette = Record<'mauve' | 'green' | 'blue' | 'peach' | 'yellow' | 'red' | 'teal' | 'sky' | 'lavender' | 'surface' | 'text' | 'border', string>
 
 function readChatPalette(): ChatPalette {
@@ -105,8 +109,35 @@ function edgeLegend(data: GraphologyExport, palette: ChatPalette) {
 }
 
 /** Reusable Sigma renderer. Placement and data fetching belong to the parent page. */
-export function KnowledgeGraph({ data, className = '', variant = 'default' }: { data: GraphologyExport; className?: string; variant?: 'default' | 'chat' }) {
+export function KnowledgeGraph({
+  data,
+  className = '',
+  nodeColors = NO_NODE_COLORS,
+  nodeLabels,
+  labelColor,
+  showLegend = true,
+  variant = 'default',
+  selectedNodeId,
+  onNodeSelect,
+}: {
+  data: GraphologyExport
+  className?: string
+  nodeColors?: Record<string, string>
+  /** Etiquetas que reemplazan a las del grafo (p. ej. con un símbolo de estado). */
+  nodeLabels?: Record<string, string>
+  /** Color de etiquetas; permite seguir el tema sin recrear Sigma. */
+  labelColor?: string
+  /** La página puede ocultar la leyenda genérica si muestra la suya. */
+  showLegend?: boolean
+  /** chat: colores del tema según el estado o color de cada nodo, con su leyenda. */
+  variant?: 'default' | 'chat'
+  selectedNodeId?: string
+  onNodeSelect?: (nodeId: string) => void
+}) {
   const ref = useRef<HTMLDivElement>(null)
+  const rendererRef = useRef<Sigma | undefined>(undefined)
+  // Colores y selección se aplican con el reducer para no recrear Sigma (zoom, pan, WebGL).
+  const styleRef = useRef<GraphStyle>({ nodeColors, nodeLabels, labelColor, selectedNodeId, onNodeSelect })
   const [error, setError] = useState('')
   const { theme } = useTheme()
   const [palette, setPalette] = useState<ChatPalette | null>(() => variant === 'chat' ? readChatPalette() : null)
@@ -148,7 +179,7 @@ export function KnowledgeGraph({ data, className = '', variant = 'default' }: { 
           x: Number(attrs.x ?? .5 + Math.cos(angle) * .35),
           y: Number(attrs.y ?? .5 + Math.sin(angle) * .35),
           size: Number(attrs.size ?? 12),
-          color: appearance?.color ?? String(attrs.color ?? '#8839ef'),
+          color: appearance?.color ?? String(attrs.color ?? DEFAULT_NODE_COLOR),
           ...(palette ? { labelColor: palette.text } : {}),
         })
       })
@@ -163,7 +194,7 @@ export function KnowledgeGraph({ data, className = '', variant = 'default' }: { 
       })
       renderer = new Sigma(graph, container, {
         renderEdgeLabels: false,
-        defaultNodeColor: '#8839ef',
+        defaultNodeColor: DEFAULT_NODE_COLOR,
         defaultEdgeColor: '#ccd0da',
         defaultEdgeType: 'arrow',
         edgeProgramClasses: { arrow: EdgeArrowProgram },
@@ -172,6 +203,16 @@ export function KnowledgeGraph({ data, className = '', variant = 'default' }: { 
         labelSize: 12,
         labelWeight: '500',
         stagePadding: 34,
+        nodeReducer: (node, attributes) => {
+          const style = styleRef.current
+          return {
+            ...attributes,
+            color: style.nodeColors[node] ?? String(attributes.color ?? DEFAULT_NODE_COLOR),
+            label: style.nodeLabels?.[node] ?? attributes.label,
+            highlighted: node === style.selectedNodeId,
+            size: Number(attributes.size ?? 12) + (node === style.selectedNodeId ? 4 : 0),
+          }
+        },
         ...(palette ? {
           defaultDrawNodeHover: (context, node, settings) => {
             if (!node.label) return
@@ -194,11 +235,21 @@ export function KnowledgeGraph({ data, className = '', variant = 'default' }: { 
           },
         } : {}),
       })
+      renderer.on('clickNode', ({ node }) => styleRef.current.onNodeSelect?.(node))
+      rendererRef.current = renderer
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'No se pudo cargar el grafo.') }
-    return () => renderer?.kill()
+    return () => {
+      renderer?.kill()
+      if (rendererRef.current === renderer) rendererRef.current = undefined
+    }
   }, [data, palette])
+  useEffect(() => {
+    styleRef.current = { nodeColors, nodeLabels, labelColor, selectedNodeId, onNodeSelect }
+    if (labelColor) rendererRef.current?.setSetting('labelColor', { color: labelColor })
+    rendererRef.current?.refresh()
+  }, [nodeColors, nodeLabels, labelColor, selectedNodeId, onNodeSelect])
   return <div className={`knowledge-graph ${variant === 'chat' ? 'knowledge-graph-chat' : ''} ${className}`}>
-    <div className="graph-legend" aria-label="Leyenda del grafo">
+    {showLegend && <div className="graph-legend" aria-label="Leyenda del grafo">
       {variant === 'chat' ? <>
         {legend.map((entry) => <span key={`${entry.label}-${entry.color}`}><i className="graph-legend-node" style={{ backgroundColor: entry.color }} />{entry.label}</span>)}
         {relationsLegend.map((entry) => <span key={`${entry.label}-${entry.color}`}><i className="graph-legend-edge" style={{ backgroundColor: entry.color }} />{entry.label}</span>)}
@@ -208,7 +259,7 @@ export function KnowledgeGraph({ data, className = '', variant = 'default' }: { 
         <span><i className="graph-legend-edge" />Relación entre conceptos <b>{labels.edges}</b></span>
         <span className="graph-legend-direction">Las flechas indican relaciones dirigidas</span>
       </>}
-    </div>
+    </div>}
     <div className="graph-canvas" ref={ref} />
     {error && <div className="graph-error">No se pudo representar el grafo. {error}</div>}
   </div>

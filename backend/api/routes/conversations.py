@@ -29,7 +29,12 @@ from ...db.generations import start_generation
 from ...db.idempotency import run_idempotent
 from ...db.jobs import enqueue_job
 from ...integrations.llm import chat_completion
-from .dependencies import AuthenticatedConnection, ErrorResponse, error_response
+from .dependencies import (
+    GENERATION_QUOTA_MESSAGE,
+    AuthenticatedConnection,
+    ErrorResponse,
+    error_response,
+)
 
 router = APIRouter(prefix="/courses/{courseId}/conversations", tags=["Conversations"])
 _ERRORS = {code: {"model": ErrorResponse} for code in (401, 404, 422)}
@@ -357,7 +362,7 @@ def _send(
         if (sqlstate, primary) == ("23505", "IDEMPOTENCY_CONFLICT"):
             return error_response(409, primary, "La clave ya se usó con otra pregunta.")
         if (sqlstate, primary) == ("23514", "GENERATION_QUOTA_EXCEEDED"):
-            return error_response(429, primary, "Se alcanzó la cuota de generación.")
+            return error_response(429, primary, GENERATION_QUOTA_MESSAGE)
         if sqlstate == "42501":
             return error_response(403, "CHAT_FORBIDDEN", "La cuenta no puede enviar el mensaje.")
         raise

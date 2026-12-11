@@ -1,15 +1,18 @@
 
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, BookOpenCheck } from 'lucide-react'
+import { ArrowLeft, BookOpenCheck, LoaderCircle } from 'lucide-react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 
-import { ExamBuilder } from '../components/exams/ExamBuilder'
+import { ExamBuilder, type ExamTopic } from '../components/exams/ExamBuilder'
 import { ExamCard } from '../components/exams/ExamCard'
 import { useAppData } from '../contexts/AppDataContext'
-import { useToast } from '../contexts/ToastContext'
+import { groupExams, type ExamGroup } from '../features/exams/examList'
 import {
-  loadCourseExams,
-} from '../services/examsApi'
+  pendingExamGenerations,
+  subscribeExamGenerations,
+  type PendingExamGeneration,
+} from '../services/examGenerations'
+import { loadCourseExams } from '../services/examsApi'
 import type { ExamSummary } from '../types/exams'
 
 const KnowledgeGraph = lazy(() =>
@@ -18,46 +21,96 @@ const KnowledgeGraph = lazy(() =>
   })),
 )
 
-type ExamTab = 'upcoming' | 'history'
+const TABS: { id: ExamGroup; label: string; intro: string; empty: string }[] = [
+  {
+    id: 'pending',
+    label: 'Por rendir',
+    intro: 'Prácticas que aún puedes comenzar, continuar o autoevaluar.',
+    empty: 'No tienes exámenes pendientes',
+  },
+  {
+    id: 'completed',
+    label: 'Completados',
+    intro: 'Exámenes rendidos y calificados. Abre uno para revisar tus respuestas.',
+    empty: 'Aún no hay exámenes completados',
+  },
+  {
+    id: 'retired',
+    label: 'Retirados',
+    intro: 'Exámenes retirados porque se eliminó alguna de sus fuentes. Conservan tu puntaje, pero no sus preguntas.',
+    empty: 'No hay exámenes retirados',
+  },
+]
 
 /** Lista de exámenes del curso y panel lateral con creación personal y grafo. */
 export function ExamPage() {
   const { courseId = '' } = useParams()
   const { status, courses, graphsByCourse, loadError } = useAppData()
   const navigate = useNavigate()
-  const toast = useToast()
 
   const course = courses.find((item) => item.id === courseId)
 
-  const [tab, setTab] = useState<ExamTab>('upcoming')
+  const [tab, setTab] = useState<ExamGroup>('pending')
   const [exams, setExams] = useState<ExamSummary[]>([])
-  // Carga de exámenes y temas del curso.
+  const [examsState, setExamsState] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [examsError, setExamsError] = useState('')
+
+  // Carga de exámenes del curso; se descarta la respuesta si cambia el curso.
+  useEffect(() => {
+    if (!courseId) return
+    const controller = new AbortController()
+    setExams([])
+    setExamsState('loading')
+    setExamsError('')
+    loadCourseExams(courseId, controller.signal)
+      .then((loadedExams) => {
+        setExams(loadedExams)
+        setExamsState('ready')
+      })
+      .catch((cause: unknown) => {
+        if (controller.signal.aborted) return
+        setExamsError(cause instanceof Error ? cause.message : 'No se pudieron cargar los exámenes.')
+        setExamsState('error')
+      })
+    return () => controller.abort()
+  }, [courseId])
+
+  // Exámenes que se siguen generando; al terminar uno, la lista se actualiza sola.
+  const [generating, setGenerating] = useState<PendingExamGeneration[]>([])
   useEffect(() => {
     if (!courseId) return
     let active = true
-    void loadCourseExams(courseId).then((loadedExams) => {
-      if (active) setExams(loadedExams)
-    }).catch((error: unknown) => {
-      if (active) toast.showError(error instanceof Error ? error.message : 'No se pudieron cargar los exámenes.')
+    setGenerating(pendingExamGenerations(courseId))
+    const unsubscribe = subscribeExamGenerations((event) => {
+      if (event.generation.courseId !== courseId) return
+      setGenerating(pendingExamGenerations(courseId))
+      if (event.type !== 'succeeded') return
+      loadCourseExams(courseId)
+        .then((loadedExams) => {
+          if (active) setExams(loadedExams)
+        })
+        .catch(() => undefined)
     })
-    return () => { active = false }
-  }, [courseId, toast])
+    return () => {
+      active = false
+      unsubscribe()
+    }
+  }, [courseId])
 
-  // Filtrado de exámenes según la pestaña seleccionada.
-  const shownExams = useMemo(
-    () =>
-      exams.filter((exam) =>
-        tab === 'history'
-          ? exam.status === 'completed'
-          : exam.status !== 'completed',
-      ),
-    [exams, tab],
-  )
-  const graph = course ? graphsByCourse[course.id] : undefined
-  const topics = useMemo(() => (graph?.nodes ?? []).map((item) => {
+  // Agrupación por estado derivado del último intento.
+  const groups = useMemo(() => groupExams(exams), [exams])
+  // La pestaña de retirados solo aparece si hay alguno (o si está seleccionada).
+  const tabs = TABS.filter((item) => item.id !== 'retired' || groups.retired.length > 0 || tab === 'retired')
+  const activeTab = TABS.find((item) => item.id === tab) ?? TABS[0]
+  const shownExams = groups[activeTab.id]
+
+  // Los hooks deben ejecutarse antes de cualquier retorno condicional.
+  const graph = graphsByCourse[courseId]
+  // Las claves de los nodos del grafo del curso son los IDs de concepto.
+  const topics = useMemo<ExamTopic[]>(() => (graph?.nodes ?? []).map((item) => {
     const [key, attributes] = Array.isArray(item) ? item : [item.key, item.attributes]
     const attrs = attributes ?? {}
-    return String(attrs.label ?? attrs.name ?? attrs.title ?? key)
+    return { id: String(key), label: String(attrs.label ?? attrs.name ?? attrs.title ?? key) }
   }), [graph])
 
   // Estados de carga y errores.
@@ -81,29 +134,10 @@ export function ExamPage() {
     )
   }
 
-  // Agrega un examen personal a la lista.
-  const handleGenerate = (examId: string, _attemptId: string) => {
-    navigate(`/cursos/${course.id}/examen/${examId}?attempt=${encodeURIComponent(_attemptId)}`)
+  // Abre el examen recién generado; la rendición inicia el intento.
+  const handleGenerate = (examId: string) => {
+    navigate(`/cursos/${course.id}/examen/${examId}`)
   }
-
-  // Reprograma un examen para dentro de una semana.
-  // const handleReschedule = (exam: ExamSummary) => {
-  //   const scheduledAt = new Date(
-  //     Date.now() + 7 * 24 * 60 * 60 * 1000,
-  //   ).toISOString()
-  //
-  //   void rescheduleExam(exam.id, scheduledAt).then(() => {
-  //     setExams((current) =>
-  //       current.map((item) =>
-  //         item.id === exam.id ? { ...item, scheduledAt } : item,
-  //       ),
-  //     )
-  //
-  //     setNotice(
-  //       `“${exam.title}” se reprogramó para dentro de una semana.`,
-  //     )
-  //   })
-  // }
 
   return (
     <section className="exam-page">
@@ -124,83 +158,77 @@ export function ExamPage() {
       <div className="exam-page-layout">
         <main className="exam-list-column">
           {/* Pestañas */}
-          <div
-            className="exam-tabs"
-            role="tablist"
-            aria-label="Exámenes del curso"
-          >
-            <button
-              role="tab"
-              aria-selected={tab === 'upcoming'}
-              className={tab === 'upcoming' ? 'active' : ''}
-              onClick={() => setTab('upcoming')}
-            >
-              Próximos y sugeridos
-              <span>
-                {exams.filter((exam) => exam.status !== 'completed').length}
-              </span>
-            </button>
-
-            <button
-              role="tab"
-              aria-selected={tab === 'history'}
-              className={tab === 'history' ? 'active' : ''}
-              onClick={() => setTab('history')}
-            >
-              Históricos
-              <span>
-                {exams.filter((exam) => exam.status === 'completed').length}
-              </span>
-            </button>
-          </div>
-
-          {/* Descripción de la sección */}
-          {tab === 'upcoming' && (
-            <p className="exam-section-intro">
-              Evaluaciones programadas y prácticas recomendadas según tu
-              avance en {course.name}.
-            </p>
-          )}
-
-          {tab === 'history' && (
-            <p className="exam-section-intro">
-              Consulta tus exámenes rendidos y sus resultados.
-            </p>
-          )}
-
-          {/* Lista de exámenes */}
-          <div className="exam-card-list">
-            {shownExams.map((exam) => (
-              <ExamCard
-                key={exam.id}
-                exam={exam}
-                courseId={course.id}
-              // onReschedule={handleReschedule}
-              />
+          <div className="exam-tabs" role="tablist" aria-label="Exámenes del curso">
+            {tabs.map((item) => (
+              <button
+                key={item.id}
+                id={`exam-tab-${item.id}`}
+                role="tab"
+                aria-selected={tab === item.id}
+                aria-controls="exam-tab-panel"
+                className={tab === item.id ? 'active' : ''}
+                onClick={() => setTab(item.id)}
+              >
+                {item.label}
+                <span>{groups[item.id].length + (item.id === 'pending' ? generating.length : 0)}</span>
+              </button>
             ))}
           </div>
 
-          {/* Estado vacío */}
-          {shownExams.length === 0 && (
-            <div className="exam-empty">
-              <BookOpenCheck size={25} />
+          <div id="exam-tab-panel" role="tabpanel" aria-labelledby={`exam-tab-${activeTab.id}`}>
+            <p className="exam-section-intro">{activeTab.intro}</p>
 
-              <strong>
-                {tab === 'history'
-                  ? 'Aún no hay exámenes rendidos'
-                  : 'No tienes exámenes próximos'}
-              </strong>
+            {examsState === 'loading' && (
+              <div className="page-loading" role="status">Cargando exámenes…</div>
+            )}
+            {examsState === 'error' && (
+              <div className="load-error" role="alert">{examsError}</div>
+            )}
 
-              <span>
-                Genera una práctica personal para empezar a estudiar.
-              </span>
+            {/* Lista de exámenes */}
+            <div className="exam-card-list">
+              {activeTab.id === 'pending' &&
+                generating.map((generation) => (
+                  <article className="exam-card state-generating" key={generation.jobId} role="status">
+                    <div className="exam-card-icon" aria-hidden="true">
+                      <LoaderCircle className="exam-generating-spinner" size={19} />
+                    </div>
+                    <div className="exam-card-content">
+                      <h3>Generando examen…</h3>
+                      <p className="exam-card-note">
+                        Solicitado a las{' '}
+                        {new Date(generation.requestedAt).toLocaleTimeString('es-CL', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                        . Aparecerá aquí cuando esté listo y te avisaremos.
+                      </p>
+                    </div>
+                  </article>
+                ))}
+              {shownExams.map((exam) => (
+                <ExamCard key={exam.id} exam={exam} courseId={course.id} />
+              ))}
             </div>
-          )}
+
+            {/* Estado vacío */}
+            {examsState === 'ready' && shownExams.length === 0 &&
+              !(activeTab.id === 'pending' && generating.length > 0) && (
+              <div className="exam-empty">
+                <BookOpenCheck size={25} />
+                <strong>{activeTab.empty}</strong>
+                {activeTab.id === 'pending' && (
+                  <span>Genera una práctica personal para empezar a estudiar.</span>
+                )}
+              </div>
+            )}
+          </div>
         </main>
 
         {/* Panel lateral */}
         <aside className="exam-aside">
           <ExamBuilder
+            key={course.id}
             courseId={course.id}
             topics={topics}
             onGenerate={handleGenerate}

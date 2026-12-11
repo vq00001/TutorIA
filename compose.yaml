@@ -177,7 +177,10 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
-      start_period: 15s
+      # En frío (tras reiniciar el equipo) LiteLLM puede tardar varios minutos en
+      # arrancar; durante este margen los fallos no lo marcan como unhealthy.
+      start_period: 300s
+      start_interval: 5s
 
   db:
     image: &postgres-image pgvector/pgvector:0.8.7-pg18-bookworm@sha256:c29f30688a9ad961691bdf0ec1650717cc132a5814619d80f80463d6e4c42e47

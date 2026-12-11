@@ -341,8 +341,12 @@ uno nuevo.
 Las respuestas de desarrollo escritas quedan pendientes de revisión y el
 porcentaje final queda vacío hasta corregirlas. Las omitidas tienen cero
 puntos. El propietario puede consultar sus intentos, respuestas y puntuación
-sin acceder a las claves. Si se invalida el examen, se limpia el contenido de
-las respuestas y se conserva el intento con estado `invalidated`.
+sin acceder a las claves. Si se invalida el examen (se eliminó una fuente), se
+borra todo contenido derivado: texto de preguntas, opciones, claves, respuestas
+escritas, opciones elegidas y feedback de autoevaluación (`grades.redacted_at`
+marca el borrado). Se conserva el historial numérico: el intento queda
+`invalidated` con su puntaje y fechas, los puntos por respuesta y los eventos de
+dominio. Borrar el curso o la cuenta elimina también ese historial.
 
 `review_development_answer` permite al propietario del intento registrar una
 nota y feedback para una respuesta de desarrollo pendiente. La nota va de cero

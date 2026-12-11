@@ -144,8 +144,11 @@ function ChatPageContent() {
   }, [messages])
 
   useEffect(() => {
-    if (data.status !== 'ready' || !lesson || !nodeId || !studySessionId || !courseId || initializedLesson.current === studySessionId) return
-    initializedLesson.current = studySessionId
+    // La sesión puede repetirse entre clases (el backend reutiliza la abierta): se
+    // inicializa una vez por sesión y clase.
+    const lessonKey = `${courseId}:${studySessionId}:${lesson}`
+    if (data.status !== 'ready' || !lesson || !nodeId || !studySessionId || !courseId || initializedLesson.current === lessonKey) return
+    initializedLesson.current = lessonKey
 
     const preparationKey = `${courseId}:${studySessionId}:${nodeId}:${lessonOrigin}`
     const cachedLesson = preparedLessons.get(preparationKey)
@@ -173,11 +176,11 @@ function ChatPageContent() {
     let preparation = lessonPreparations.get(preparationKey)
     if (!preparation) {
       preparation = (async () => {
-        let conversationId = getStudyConversation(courseId, studySessionId)
+        let conversationId = getStudyConversation(courseId, studySessionId, lesson)
         if (!conversationId) {
           const conversation = await data.createConversation(courseId)
           conversationId = conversation.id
-          rememberStudyConversation(courseId, studySessionId, conversationId)
+          rememberStudyConversation(courseId, studySessionId, lesson, conversationId)
         }
 
         const material = await requestLesson(courseId, nodeId, lessonOrigin as NodeOrigin)
