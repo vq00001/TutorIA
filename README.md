@@ -13,7 +13,10 @@ cp .env.example .env       # crear .env
 make up                    # ejecutar en producción
 ```
 El comando `make up` es para ejecutar el programa en producción e inicia los contenedores para el frontend, backend, Ollama, PostgreSQL, servicio LLM local, y base de datos.
-Compose habilita pgvector automáticamente.
+Compose habilita pgvector automáticamente. Si no configuras
+`AI_SETTINGS_ENCRYPTION_KEY`, genera una clave de cifrado persistente
+compartida entre el backend y el chat-worker. No elimines el volumen
+`ai_settings_key` mientras conserves credenciales cifradas en PostgreSQL.
 
 El contenedor `backend` ejecuta la API persistente de `backend/http_api.py` y
 espera a que `db-init` prepare PostgreSQL. Esta primera integración conecta

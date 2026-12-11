@@ -590,14 +590,15 @@ en `backend/tests/test_ai_gateway.py`.
 La tabla `app.user_ai_settings` se crea con `db-init`; una cuenta sin
 registro utiliza Qwen local. Las credenciales externas se cifran con
 Fernet mediante `AI_SETTINGS_ENCRYPTION_KEY`, compartida por backend y
-chat-worker. Genera una clave una sola vez y consérvala entre reinicios:
+chat-worker. Docker Compose genera automáticamente una clave si
+`AI_SETTINGS_ENCRYPTION_KEY` está vacía, mediante el servicio `ai-key-init`,
+y la conserva en el volumen `ai_settings_key`. Ambos consumidores lo montan
+en modo de solo lectura. Si ya configuraste una clave en `.env`, se utiliza
+esa clave en lugar de la automática.
 
-```bash
-python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'
-```
-
-Guarda el resultado en `.env`, sin commitearlo. Cambiar esa clave impide
-descifrar las credenciales anteriores. Volver al proveedor local elimina
+Conserva la clave junto con tus respaldos de PostgreSQL: cambiarla o eliminar
+el volumen (por ejemplo, con `docker compose down -v`) impide descifrar
+las credenciales anteriores. No publiques la clave. Volver al proveedor local elimina
 la credencial almacenada. La API de persistencia devuelve solo metadatos;
 el acceso a la clave descifrada se reserva al uso interno.
 

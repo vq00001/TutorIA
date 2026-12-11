@@ -1,12 +1,20 @@
 """Cifrado reversible de credenciales personales; la clave maestra no vive en PostgreSQL."""
 
 import os
+from pathlib import Path
 
 from cryptography.fernet import Fernet, InvalidToken
 
 
 def _cipher() -> Fernet:
     key = os.environ.get("AI_SETTINGS_ENCRYPTION_KEY", "")
+    if not key:
+        key_file = os.environ.get("AI_SETTINGS_ENCRYPTION_KEY_FILE")
+        if key_file:
+            try:
+                key = Path(key_file).read_text(encoding="ascii").strip()
+            except (OSError, UnicodeError) as exc:
+                raise ValueError("No se pudo leer la clave de cifrado de IA") from exc
     if not key:
         raise ValueError("AI_SETTINGS_ENCRYPTION_KEY no está configurada")
     try:

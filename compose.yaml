@@ -45,6 +45,20 @@ services:
     environment:
       - NODE_ENV=development
 
+  ai-key-init:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      target: runtime
+    command: ["python", "-m", "backend.db.initialize_ai_key"]
+    healthcheck:
+      disable: true
+    environment: &ai-key-env
+      AI_SETTINGS_ENCRYPTION_KEY: ${AI_SETTINGS_ENCRYPTION_KEY:-}
+      AI_SETTINGS_ENCRYPTION_KEY_FILE: /run/tutoria-secrets/ai-settings.key
+    volumes:
+      - ai_settings_key:/run/tutoria-secrets
+
   backend:
     build:
       context: ./backend
@@ -63,7 +77,7 @@ services:
       POSTGRES_HOST: db
       POSTGRES_DB: ${POSTGRES_DB:-tutoria}
       API_DB_PASSWORD: ${API_DB_PASSWORD:-tutoria_local_api}
-      AI_SETTINGS_ENCRYPTION_KEY: ${AI_SETTINGS_ENCRYPTION_KEY:-}
+      <<: *ai-key-env
       MODEL_LLM: ${MODEL_LLM:-chat-principal}
       MODEL_EMBED: ${MODEL_EMBED:-all-minilm}
       TUTORIA_FILES_DIR: /app/archivos
@@ -71,8 +85,11 @@ services:
       AI_GATEWAY_URL: http://litellm:4000
       AI_GATEWAY_API_KEY: ${LITELLM_MASTER_KEY:-sk-cambia-esto}
     volumes:
+      - ai_settings_key:/run/tutoria-secrets:ro
       - ./archivos:/app/archivos
     depends_on:
+      ai-key-init:
+        condition: service_completed_successfully
       db-init:
         condition: service_completed_successfully
 
@@ -125,13 +142,17 @@ services:
       POSTGRES_HOST: db
       POSTGRES_DB: ${POSTGRES_DB:-tutoria}
       WORKER_DB_PASSWORD: ${WORKER_DB_PASSWORD:-tutoria_local_worker}
-      AI_SETTINGS_ENCRYPTION_KEY: ${AI_SETTINGS_ENCRYPTION_KEY:-}
+      <<: *ai-key-env
       MODEL_LLM: ${MODEL_LLM:-chat-principal}
       MODEL_EMBED: ${MODEL_EMBED:-all-minilm}
       OLLAMA_URL: http://ollama:11434
       AI_GATEWAY_URL: http://litellm:4000
       AI_GATEWAY_API_KEY: ${LITELLM_MASTER_KEY:-sk-cambia-esto}
+    volumes:
+      - ai_settings_key:/run/tutoria-secrets:ro
     depends_on:
+      ai-key-init:
+        condition: service_completed_successfully
       db-init:
         condition: service_completed_successfully
       ollama:
@@ -251,4 +272,4 @@ volumes:
   qdrant_data:
   redis_data:
   postgres_data:
-
+  ai_settings_key:
