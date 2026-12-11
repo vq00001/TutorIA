@@ -153,16 +153,18 @@ const wait = (ms: number, signal?: AbortSignal) =>
     )
   })
 
-/**
- * Solicita un examen y espera a que el worker lo publique.
- * La misma idempotencyKey reutiliza la solicitud si el usuario reintenta.
- */
-export async function generatePersonalExam(
+export interface ExamGenerationRequest {
+  generationId: string
+  jobId: string
+}
+
+/** Solicita un examen; la misma idempotencyKey reutiliza la solicitud si se reintenta. */
+export async function requestExamGeneration(
   courseId: string,
   input: GenerateExamInput,
   { idempotencyKey, signal }: { idempotencyKey: string; signal?: AbortSignal },
-): Promise<{ examId: string }> {
-  const response = await api<{ data: { generationId: string; jobId: string } }>(
+): Promise<ExamGenerationRequest> {
+  const response = await api<{ data: ExamGenerationRequest }>(
     path(courseId),
     'No se pudo solicitar el examen.',
     {
@@ -179,9 +181,17 @@ export async function generatePersonalExam(
       }),
     },
   )
+  return { generationId: response.data.generationId, jobId: response.data.jobId }
+}
 
-  const jobUrl = `${coursePath(courseId)}/jobs/${encodeURIComponent(response.data.jobId)}`
-  const deadline = Date.now() + GENERATION_TIMEOUT_MS
+/** Espera a que el worker publique el examen solicitado (hasta el plazo del backend). */
+export async function waitForExamGeneration(
+  courseId: string,
+  { generationId, jobId }: ExamGenerationRequest,
+  { signal, requestedAt = Date.now() }: { signal?: AbortSignal; requestedAt?: number } = {},
+): Promise<{ examId: string }> {
+  const jobUrl = `${coursePath(courseId)}/jobs/${encodeURIComponent(jobId)}`
+  const deadline = requestedAt + GENERATION_TIMEOUT_MS
   for (;;) {
     const job = await api<{ data: { state: JobState; errorCode?: string | null } }>(
       jobUrl,
@@ -201,11 +211,21 @@ export async function generatePersonalExam(
   }
 
   const exams = await loadCourseExams(courseId, signal)
-  const exam = exams.find((item) => item.generationId === response.data.generationId)
+  const exam = exams.find((item) => item.generationId === generationId)
   if (!exam) {
     throw new Error('La generación terminó, pero el examen aún no aparece. Actualiza la lista.')
   }
   return { examId: exam.id }
+}
+
+/** Solicita un examen y espera a que el worker lo publique. */
+export async function generatePersonalExam(
+  courseId: string,
+  input: GenerateExamInput,
+  options: { idempotencyKey: string; signal?: AbortSignal },
+): Promise<{ examId: string }> {
+  const request = await requestExamGeneration(courseId, input, options)
+  return waitForExamGeneration(courseId, request, { signal: options.signal })
 }
 
 export async function loadExamDefinition(

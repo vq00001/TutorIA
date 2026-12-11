@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { LoaderCircle, Sparkles } from 'lucide-react'
 
-import { generatePersonalExam } from '../../services/examsApi'
+import { requestExamGeneration } from '../../services/examsApi'
+import { sendExamGenerationToBackground, trackExamGeneration } from '../../services/examGenerations'
 import type { ExamDifficulty, ExamKind, ExamQuestionType } from '../../types/exams'
 import { useToast } from '../../contexts/ToastContext'
 
@@ -51,8 +52,16 @@ export function ExamBuilder({
   // Una misma configuración reutiliza la clave: reintentar no crea otra generación.
   const request = useRef<{ fingerprint: string; key: string } | null>(null)
   const controller = useRef<AbortController | null>(null)
+  // Trabajo que se espera en pantalla; al dejar de esperarlo pasa a segundo plano.
+  const waitingJob = useRef<string | null>(null)
 
-  useEffect(() => () => controller.current?.abort(), [])
+  useEffect(
+    () => () => {
+      controller.current?.abort()
+      if (waitingJob.current) sendExamGenerationToBackground(waitingJob.current)
+    },
+    [],
+  )
 
   const count = Number(questionCount)
   const validCount = Number.isInteger(count) && count >= 1 && count <= MAX_QUESTIONS
@@ -60,10 +69,11 @@ export function ExamBuilder({
   const conceptIds = selectedTopics.filter((id) => availableIds.has(id))
   const allTopicsSelected = topics.length > 0 && conceptIds.length === topics.length
 
-  // Deja de esperar en pantalla; la generación sigue en el servidor y el examen
-  // aparecerá en la lista cuando esté listo.
+  // Deja de esperar en pantalla: la generación sigue y se avisa con un toast al terminar.
   const stopWaiting = () => {
-    controller.current?.abort()
+    if (waitingJob.current) sendExamGenerationToBackground(waitingJob.current)
+    waitingJob.current = null
+    request.current = null
     setBusy(false)
   }
 
@@ -90,18 +100,31 @@ export function ExamBuilder({
     const abort = new AbortController()
     controller.current = abort
     setBusy(true)
+    let jobId: string | null = null
     try {
-      const exam = await generatePersonalExam(courseId, input, {
+      const generation = await requestExamGeneration(courseId, input, {
         idempotencyKey: request.current.key,
         signal: abort.signal,
       })
+      jobId = generation.jobId
+      waitingJob.current = jobId
+      const exam = await trackExamGeneration({
+        ...generation,
+        courseId,
+        requestedAt: Date.now(),
+        background: false,
+      })
+      // Si pasó a segundo plano, el aviso global ya informó el resultado.
+      if (waitingJob.current !== jobId) return
+      waitingJob.current = null
       request.current = null
       onGenerate(exam.examId)
     } catch (cause) {
-      if (abort.signal.aborted) return
+      if (abort.signal.aborted || (jobId && waitingJob.current !== jobId)) return
+      waitingJob.current = null
       toast.showError(cause instanceof Error ? cause.message : 'No se pudo generar el examen.')
     } finally {
-      if (!abort.signal.aborted) setBusy(false)
+      if (!abort.signal.aborted && (!jobId || waitingJob.current === null)) setBusy(false)
     }
   }
 
@@ -262,7 +285,8 @@ export function ExamBuilder({
             <LoaderCircle className="exam-generating-spinner" size={30} aria-hidden="true" />
             <h2 id="exam-generating-title">Generando tu examen…</h2>
             <p id="exam-generating-text">
-              Puede tardar unos minutos. Te llevaremos al examen apenas esté listo.
+              Puede tardar unos minutos. Te llevaremos al examen apenas esté listo; si sigues en
+              segundo plano, te avisaremos cuando termine.
             </p>
             <button type="button" className="secondary-button" onClick={stopWaiting} autoFocus>
               Seguir en segundo plano

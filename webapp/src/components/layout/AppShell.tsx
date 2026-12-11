@@ -6,6 +6,7 @@ import { useTheme } from '../../contexts/ThemeContext'
 import { useAppData } from '../../contexts/AppDataContext'
 import { logout } from '../../services/authApi'
 import { CourseInvitationPanel } from '../courses/CourseInvitationPanel'
+import { ExamGenerationNotices } from '../exams/ExamGenerationNotices'
 import { CourseSettingsPanel } from '../courses/CourseSettingsPanel'
 import type { CourseAction } from './CourseActionsMenu'
 import { CourseNavigation } from './CourseNavigation'
@@ -152,6 +153,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         />
       )}
 
+      <ExamGenerationNotices />
       <main className={`main-area ${sidebarCollapsed ? 'main-area-sidebar-hidden' : ''}`}>
         <header className="topbar">
           <button

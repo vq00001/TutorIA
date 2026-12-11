@@ -1,12 +1,17 @@
 
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, BookOpenCheck } from 'lucide-react'
+import { ArrowLeft, BookOpenCheck, LoaderCircle } from 'lucide-react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 
 import { ExamBuilder, type ExamTopic } from '../components/exams/ExamBuilder'
 import { ExamCard } from '../components/exams/ExamCard'
 import { useAppData } from '../contexts/AppDataContext'
 import { groupExams, type ExamGroup } from '../features/exams/examList'
+import {
+  pendingExamGenerations,
+  subscribeExamGenerations,
+  type PendingExamGeneration,
+} from '../services/examGenerations'
 import { loadCourseExams } from '../services/examsApi'
 import type { ExamSummary } from '../types/exams'
 
@@ -68,6 +73,28 @@ export function ExamPage() {
         setExamsState('error')
       })
     return () => controller.abort()
+  }, [courseId])
+
+  // Exámenes que se siguen generando; al terminar uno, la lista se actualiza sola.
+  const [generating, setGenerating] = useState<PendingExamGeneration[]>([])
+  useEffect(() => {
+    if (!courseId) return
+    let active = true
+    setGenerating(pendingExamGenerations(courseId))
+    const unsubscribe = subscribeExamGenerations((event) => {
+      if (event.generation.courseId !== courseId) return
+      setGenerating(pendingExamGenerations(courseId))
+      if (event.type !== 'succeeded') return
+      loadCourseExams(courseId)
+        .then((loadedExams) => {
+          if (active) setExams(loadedExams)
+        })
+        .catch(() => undefined)
+    })
+    return () => {
+      active = false
+      unsubscribe()
+    }
   }, [courseId])
 
   // Agrupación por estado derivado del último intento.
@@ -143,7 +170,7 @@ export function ExamPage() {
                 onClick={() => setTab(item.id)}
               >
                 {item.label}
-                <span>{groups[item.id].length}</span>
+                <span>{groups[item.id].length + (item.id === 'pending' ? generating.length : 0)}</span>
               </button>
             ))}
           </div>
@@ -160,13 +187,33 @@ export function ExamPage() {
 
             {/* Lista de exámenes */}
             <div className="exam-card-list">
+              {activeTab.id === 'pending' &&
+                generating.map((generation) => (
+                  <article className="exam-card state-generating" key={generation.jobId} role="status">
+                    <div className="exam-card-icon" aria-hidden="true">
+                      <LoaderCircle className="exam-generating-spinner" size={19} />
+                    </div>
+                    <div className="exam-card-content">
+                      <h3>Generando examen…</h3>
+                      <p className="exam-card-note">
+                        Solicitado a las{' '}
+                        {new Date(generation.requestedAt).toLocaleTimeString('es-CL', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                        . Aparecerá aquí cuando esté listo y te avisaremos.
+                      </p>
+                    </div>
+                  </article>
+                ))}
               {shownExams.map((exam) => (
                 <ExamCard key={exam.id} exam={exam} courseId={course.id} />
               ))}
             </div>
 
             {/* Estado vacío */}
-            {examsState === 'ready' && shownExams.length === 0 && (
+            {examsState === 'ready' && shownExams.length === 0 &&
+              !(activeTab.id === 'pending' && generating.length > 0) && (
               <div className="exam-empty">
                 <BookOpenCheck size={25} />
                 <strong>{activeTab.empty}</strong>

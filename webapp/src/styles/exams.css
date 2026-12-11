@@ -1291,3 +1291,9 @@
 }
 .self-assessment-warning p { margin: 0; color: var(--text-strong); }
 .exam-review-question.outcome-skipped { border-left-color: var(--border-strong); }
+
+/* Examen que se sigue generando en segundo plano. */
+.exam-card.state-generating { border-style: dashed; }
+.exam-card.state-generating .exam-card-icon {
+  background: color-mix(in srgb, var(--mauve) 12%, var(--surface));
+}
