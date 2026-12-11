@@ -16,6 +16,7 @@ from ...db.exam_attempts import list_latest_attempts
 from ...db.exams import get_exam, list_exam_questions, list_exams
 from ...db.learning_catalog import concepts
 from ...db.submissions import CourseUnavailable, SubmissionConflict, submit_generation
+from ...integrations.user_ai import requested_model
 from .dependencies import (
     GENERATION_QUOTA_MESSAGE,
     AuthenticatedConnection,
@@ -187,7 +188,7 @@ def exams_generate(
             key=key,
             kind="exam",
             provider="ai_gateway",
-            model_name=config.model_llm,
+            model_name=requested_model(connection),
             model_revision=config.model_llm_revision,
             prompt_version="v1",
             deadline_at=datetime.now(timezone.utc) + timedelta(minutes=15),

@@ -86,7 +86,9 @@ def test_worker_publishes_exam_linked_to_requested_concepts(postgres, worker_con
 
     assert isinstance(exam, UUID), exam
     assert llm.call_count == 2
-    assert llm.call_args.kwargs["model"] == "chat"
+    # Sin clave personal, el examen usa el modelo local resuelto para el usuario.
+    used = llm.call_args.args[0]
+    assert (used.model_llm, used.provider_api_key) == ("chat-principal", None)
     assert llm.call_args.kwargs["response_format"] == {"type": "json_object"}
     assert llm.call_args.kwargs["temperature"] > 0
 
@@ -235,7 +237,7 @@ def test_a_timed_out_batch_does_not_discard_the_exam():
         {"questions": [_question(concept.id), _question(concept.id, prompt="¿Otra?")]}
     )
     with patch.object(exam_worker, "chat_completion", side_effect=[Timeout(), answer]) as llm:
-        questions, prompts = exam_worker._generate_questions(CONFIG, "chat", spec, [], 0)
+        questions, prompts = exam_worker._generate_questions(CONFIG, spec, [], 0)
     assert llm.call_count == len(prompts) == 2
     assert len(questions) == 2
 
@@ -256,5 +258,5 @@ def test_provider_errors_that_are_not_transient_stop_the_job():
         patch.object(exam_worker, "chat_completion", side_effect=[error]) as llm,
         pytest.raises(HTTPError),
     ):
-        exam_worker._generate_questions(CONFIG, "chat", spec, [], 0)
+        exam_worker._generate_questions(CONFIG, spec, [], 0)
     assert llm.call_count == 1

@@ -10,6 +10,7 @@ from sqlalchemy import cast, func, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.exc import DBAPIError
 
+from ..core.ai_trace import capture_model_trace
 from ..core.config import Config
 from ..core.exam import (
     ExamConcept,
@@ -25,6 +26,7 @@ from ..db.connection import set_user_context
 from ..db.vector_search import generation_sources_for_hits, search_course_chunks
 from ..integrations.embeddings import embed
 from ..integrations.llm import chat_completion
+from ..integrations.user_ai import resolve_user_config
 
 MAX_FRAGMENTS = 8
 # El prompt completo (material + instrucciones) más la respuesta deben caber en el
@@ -133,7 +135,7 @@ def llm_attempts(question_count: int) -> int:
     return -(-question_count // BATCH_SIZE) + EXTRA_ATTEMPTS
 
 
-def _generate_questions(config, model_name, spec, fragments, source_count):
+def _generate_questions(config, spec, fragments, source_count):
     """Pide preguntas por lotes hasta completar las solicitadas o agotar los intentos.
 
     Cada lote pide los tipos que faltan según el plan; las preguntas repetidas se
@@ -159,7 +161,6 @@ def _generate_questions(config, model_name, spec, fragments, source_count):
             answer = chat_completion(
                 config,
                 prompt,
-                model=model_name,
                 temperature=TEMPERATURE,
                 max_tokens=MAX_OUTPUT_TOKENS,
                 timeout=300,
@@ -204,7 +205,13 @@ def process_exam_job(engine, job, config: Config, space_id: UUID) -> UUID:
         raise ExamConceptsUnavailable() from exc
 
     hits, fragments = _retrieve(engine, job, config, space_id, spec.concepts)
-    questions, prompts = _generate_questions(config, model_name, spec, fragments, len(hits))
+    # Igual que chat y lecciones: el modelo (y la clave personal) del usuario, con
+    # respaldo al modelo local si la credencial ya no sirve.
+    with engine.begin() as connection:
+        set_user_context(connection, job.requested_by)
+        exam_config = resolve_user_config(connection, config, model=model_name)
+    with capture_model_trace() as trace:
+        questions, prompts = _generate_questions(exam_config, spec, fragments, len(hits))
     body = json.dumps(
         {"messages": [{"role": "user", "content": prompt} for prompt in prompts]},
         ensure_ascii=False,
@@ -218,6 +225,14 @@ def process_exam_job(engine, job, config: Config, space_id: UUID) -> UUID:
                 )
             )
         )
+        if trace:
+            connection.execute(
+                select(
+                    func.app.record_job_model_trace(
+                        job.id, job.lease_token, cast([item.model_dump() for item in trace], JSONB)
+                    )
+                )
+            )
         payload = {"request_id": str(request_id), "questions": questions}
         return connection.scalar(
             select(
